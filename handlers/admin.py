@@ -17,6 +17,7 @@ from database import (
     init_master_schedule, get_master_schedule, update_master_schedule,
     get_blocked_slots, add_blocked_slot, remove_blocked_slot, block_whole_day,
     get_busy_slots, cancel_order,
+    block_user, unblock_user, is_user_blocked, get_blocked_user, get_blocked_users,
 )
 from services.google_sheets import gs_service
 from keyboards.admin import (
@@ -29,6 +30,7 @@ from keyboards.admin import (
     admin_blocked_date_detail_keyboard,
     admin_delete_confirm_keyboard,
     admin_block_confirm_keyboard,
+    admin_blocked_users_keyboard,
 )
 from keyboards.client import generate_week_days, format_slot_label
 from middlewares.admin_filter import IsAdminFilter
@@ -185,8 +187,143 @@ async def cb_admin_order_detail(callback: CallbackQuery):
         for c in comments:
             text += f"\n• {c['created_at'][:16]} — {c['comment']}"
 
-    await callback.message.edit_text(text, reply_markup=admin_order_detail_keyboard(order_id))
+    blocked = await is_user_blocked(order["user_id"])
+    await callback.message.edit_text(text, reply_markup=admin_order_detail_keyboard(order_id, is_blocked=blocked))
     await callback.answer()
+
+
+# ------------------------------------------------------------------
+# Блокировка / разблокировка пользователей
+# ------------------------------------------------------------------
+
+async def _refresh_order_keyboard(order_id: int):
+    """Клавиатура заказа с учётом статуса блокировки клиента."""
+    order = await get_order(order_id)
+    blocked = await is_user_blocked(order["user_id"]) if order else False
+    return admin_order_detail_keyboard(order_id, is_blocked=blocked)
+
+
+@router.callback_query(F.data.startswith("admin:block_user:"))
+async def cb_admin_block_user(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    order_id = int(callback.data.split(":")[2])
+    order = await get_order(order_id)
+    if not order or order["user_id"] is None:
+        await callback.answer("Заказ не найден", show_alert=True)
+        return
+    if is_admin(order["user_id"]):
+        await callback.answer("Нельзя заблокировать администратора", show_alert=True)
+        return
+
+    await block_user(
+        order["user_id"],
+        order.get("username"),
+        order.get("first_name"),
+        reason=f"Блокировка из заказа #{order_id}",
+        blocked_by=callback.from_user.id,
+    )
+
+    # Уведомляем клиента
+    try:
+        await callback.bot.send_message(
+            order["user_id"],
+            "⊘ Ваш аккаунт заблокирован администратором.\n"
+            "Вы больше не можете создавать новые записи.\n"
+            "Если это ошибка — свяжитесь с салоном.",
+        )
+    except Exception as e:
+        log.exception("Не удалось уведомить клиента о блокировке: %s", e)
+
+    await callback.message.edit_reply_markup(
+        reply_markup=admin_order_detail_keyboard(order_id, is_blocked=True)
+    )
+    await callback.answer("Клиент заблокирован", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("admin:unblock_user:"))
+async def cb_admin_unblock_user_from_order(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    order_id = int(callback.data.split(":")[2])
+    order = await get_order(order_id)
+    if not order or order["user_id"] is None:
+        await callback.answer("Заказ не найден", show_alert=True)
+        return
+
+    await unblock_user(order["user_id"])
+
+    try:
+        await callback.bot.send_message(
+            order["user_id"],
+            "◇ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+        )
+    except Exception as e:
+        log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
+
+    await callback.message.edit_reply_markup(
+        reply_markup=admin_order_detail_keyboard(order_id, is_blocked=False)
+    )
+    await callback.answer("Клиент разблокирован", show_alert=True)
+
+
+@router.callback_query(F.data == "admin:blocked_users")
+async def cb_admin_blocked_users(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    users = await get_blocked_users()
+    if not users:
+        text = "⊗ Заблокированные пользователи\n\nСписок пуст."
+    else:
+        lines = []
+        for u in users:
+            name = f"@{u['username']}" if u.get("username") else (u.get("first_name") or "—")
+            lines.append(f"• {name} (ID {u['user_id']})")
+        text = (
+            f"⊗ Заблокированные пользователи ({len(users)}):\n\n"
+            + "\n".join(lines)
+            + "\n\nНажмите на пользователя, чтобы разблокировать."
+        )
+    await callback.message.edit_text(text, reply_markup=admin_blocked_users_keyboard(users))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("admin:unblock_user_id:"))
+async def cb_admin_unblock_user_by_id(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    user_id = int(callback.data.split(":")[2])
+    user = await get_blocked_user(user_id)
+    await unblock_user(user_id)
+
+    try:
+        await callback.bot.send_message(
+            user_id,
+            "◇ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+        )
+    except Exception as e:
+        log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
+
+    users = await get_blocked_users()
+    if not users:
+        text = "⊗ Заблокированные пользователи\n\nСписок пуст."
+    else:
+        lines = []
+        for u in users:
+            name = f"@{u['username']}" if u.get("username") else (u.get("first_name") or "—")
+            lines.append(f"• {name} (ID {u['user_id']})")
+        text = (
+            f"⊗ Заблокированные пользователи ({len(users)}):\n\n"
+            + "\n".join(lines)
+            + "\n\nНажмите на пользователя, чтобы разблокировать."
+        )
+    await callback.message.edit_text(text, reply_markup=admin_blocked_users_keyboard(users))
+    name = f"@{user['username']}" if user and user.get("username") else "Пользователь"
+    await callback.answer(f"{name} разблокирован", show_alert=True)
 
 
 # ------------------------------------------------------------------
@@ -201,7 +338,11 @@ async def cb_admin_set_status(callback: CallbackQuery):
     _, _, order_id, new_status = callback.data.split(":")
     order_id = int(order_id)
     await update_order_status(order_id, new_status)
-    await callback.message.edit_reply_markup(reply_markup=admin_order_detail_keyboard(order_id))
+    order = await get_order(order_id)
+    blocked = await is_user_blocked(order["user_id"]) if order else False
+    await callback.message.edit_reply_markup(
+        reply_markup=admin_order_detail_keyboard(order_id, is_blocked=blocked)
+    )
     await callback.answer(f"Статус изменён на {_status_ru(new_status)}")
 
 
@@ -237,7 +378,7 @@ async def msg_admin_comment(message: Message, state: FSMContext):
         return
     await add_order_comment(order_id, message.from_user.id, comment)
     await state.clear()
-    await message.answer("Комментарий добавлен.", reply_markup=admin_order_detail_keyboard(order_id))
+    await message.answer("Комментарий добавлен.", reply_markup=await _refresh_order_keyboard(order_id))
 
 
 # ------------------------------------------------------------------
@@ -265,7 +406,7 @@ async def cb_admin_chat(callback: CallbackQuery, state: FSMContext):
         text += f"[{m['created_at'][:16]}] {sender}: {m['message_text']}\n"
     text += "\nНапишите ответ клиенту. Для выхода используйте кнопку меню или /admin."
 
-    await callback.message.edit_text(text, reply_markup=admin_order_detail_keyboard(order_id))
+    await callback.message.edit_text(text, reply_markup=await _refresh_order_keyboard(order_id))
     await callback.answer()
 
 
@@ -299,7 +440,7 @@ async def msg_admin_reply(message: Message, state: FSMContext):
             await message.answer("Не удалось доставить сообщение клиенту.")
             return
 
-    await message.answer("Ответ отправлен клиенту.", reply_markup=admin_order_detail_keyboard(order_id))
+    await message.answer("Ответ отправлен клиенту.", reply_markup=await _refresh_order_keyboard(order_id))
     await state.clear()
 
 

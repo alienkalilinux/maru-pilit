@@ -7,6 +7,7 @@ def admin_main_menu(google_sheets_url: str | None = None) -> InlineKeyboardMarku
         [InlineKeyboardButton(text="▤ Заказы", callback_data="admin:orders")],
         [InlineKeyboardButton(text="⊘ Заблокировать дату", callback_data="admin:block_menu")],
         [InlineKeyboardButton(text="▦ Заблокированные даты", callback_data="admin:blocked_list")],
+        [InlineKeyboardButton(text="⊗ Заблокированные пользователи", callback_data="admin:blocked_users")],
     ]
     if google_sheets_url:
         buttons.append([InlineKeyboardButton(text="▦ Таблица записей", url=google_sheets_url)])
@@ -147,16 +148,37 @@ def admin_orders_list_keyboard(orders: list, page: int, total_pages: int) -> Inl
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def admin_order_detail_keyboard(order_id: int) -> InlineKeyboardMarkup:
+def admin_order_detail_keyboard(order_id: int, is_blocked: bool = False) -> InlineKeyboardMarkup:
+    if is_blocked:
+        block_row = [InlineKeyboardButton(text="◇ Разблокировать клиента", callback_data=f"admin:unblock_user:{order_id}")]
+    else:
+        block_row = [InlineKeyboardButton(text="⊘ Заблокировать клиента", callback_data=f"admin:block_user:{order_id}")]
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="❝ Чат с клиентом", callback_data=f"admin:chat:{order_id}")],
+            block_row,
             [InlineKeyboardButton(text="✎ Добавить комментарий", callback_data=f"admin:comment:{order_id}")],
             [InlineKeyboardButton(text="↻ Сменить статус", callback_data=f"admin:status:{order_id}")],
             [InlineKeyboardButton(text="⊗ Удалить заказ", callback_data=f"admin:delete_order:{order_id}")],
             [InlineKeyboardButton(text="← К списку заказов", callback_data="admin:orders")],
         ]
     )
+
+
+def admin_blocked_users_keyboard(users: list) -> InlineKeyboardMarkup:
+    """Список заблокированных пользователей с кнопками разблокировки."""
+    buttons = []
+    for u in users:
+        name = u.get("username")
+        label = f"@{name}" if name else (u.get("first_name") or f"ID {u['user_id']}")
+        buttons.append([
+            InlineKeyboardButton(
+                text=f"◇ Разблокировать {label}",
+                callback_data=f"admin:unblock_user_id:{u['user_id']}",
+            )
+        ])
+    buttons.append([InlineKeyboardButton(text="← Назад в меню", callback_data="admin:back")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 def admin_status_keyboard(order_id: int) -> InlineKeyboardMarkup:

@@ -256,6 +256,72 @@ class GoogleSheetsService:
             })
         return orders
 
+    # Заблокированных пользователей храним на отдельном листе, чтобы список
+    # пережил сброс SQLite на бесплатном хостинге.
+    BLOCKED_SHEET_NAME = "blocked_users"
+    BLOCKED_HEADERS = ["user_id", "username", "first_name", "reason", "blocked_by", "created_at"]
+
+    def _get_blocked_worksheet(self):
+        """Возвращает лист blocked_users, создавая его при необходимости."""
+        try:
+            return self.spreadsheet.worksheet(self.BLOCKED_SHEET_NAME)
+        except Exception:
+            ws = self.spreadsheet.add_worksheet(
+                title=self.BLOCKED_SHEET_NAME, rows=1000, cols=len(self.BLOCKED_HEADERS)
+            )
+            ws.append_row(self.BLOCKED_HEADERS, value_input_option="RAW")
+            return ws
+
+    def sync_blocked_users(self, users: list) -> None:
+        """Полностью перезаписывает лист заблокированных пользователей."""
+        if not self._initialized:
+            return
+        try:
+            ws = self._get_blocked_worksheet()
+            ws.clear()
+            rows = [self.BLOCKED_HEADERS]
+            for u in users:
+                rows.append([
+                    u.get("user_id", ""),
+                    u.get("username") or "",
+                    u.get("first_name") or "",
+                    u.get("reason") or "",
+                    u.get("blocked_by") or "",
+                    u.get("created_at") or "",
+                ])
+            ws.update("A1", rows, value_input_option="RAW")
+        except Exception as e:
+            logger.exception("Не удалось сохранить заблокированных пользователей в таблицу: %s", e)
+
+    def load_blocked_users(self) -> list:
+        """Читает заблокированных пользователей из отдельного листа."""
+        if not self._initialized:
+            return []
+        try:
+            ws = self._get_blocked_worksheet()
+            values = ws.get_all_values()
+        except Exception as e:
+            logger.exception("Не удалось прочитать заблокированных пользователей из таблицы: %s", e)
+            return []
+
+        users = []
+        for row in values[1:]:
+            if not row or not str(row[0]).strip():
+                continue
+            try:
+                user_id = int(str(row[0]).strip())
+            except ValueError:
+                continue
+            users.append({
+                "user_id": user_id,
+                "username": row[1].strip() if len(row) > 1 and row[1] else None,
+                "first_name": row[2].strip() if len(row) > 2 and row[2] else None,
+                "reason": row[3].strip() if len(row) > 3 and row[3] else None,
+                "blocked_by": row[4].strip() if len(row) > 4 and row[4] else None,
+                "created_at": row[5].strip() if len(row) > 5 and row[5] else None,
+            })
+        return users
+
     def delete_order_row(self, date_time_label: str) -> bool:
         """
         Удаляет строку заказа из таблицы по метке даты-времени (столбец A).

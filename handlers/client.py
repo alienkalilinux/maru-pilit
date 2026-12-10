@@ -13,7 +13,7 @@ from database import (
     add_order_message, get_user, set_user_phone, set_google_sheets_row,
     cancel_order,
     init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots,
-    update_master_schedule,
+    update_master_schedule, is_user_blocked,
 )
 from services.google_sheets import gs_service
 from keyboards.client import (
@@ -208,6 +208,12 @@ async def cb_client_book(callback: CallbackQuery, state: FSMContext):
     log.info("cb_client_book: user_id=%s is_admin=%s", callback.from_user.id, is_admin(callback.from_user.id))
     if is_admin(callback.from_user.id):
         await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    if await is_user_blocked(callback.from_user.id):
+        await callback.answer(
+            "⊘ Ваш аккаунт заблокирован. Создание записей недоступно.",
+            show_alert=True,
+        )
         return
     await state.clear()
     await state.set_state(OrderCreation.choosing_service)
@@ -610,6 +616,13 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
     if is_admin(callback.from_user.id):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
+    if await is_user_blocked(callback.from_user.id):
+        await state.clear()
+        await callback.answer(
+            "⊘ Ваш аккаунт заблокирован. Создание записей недоступно.",
+            show_alert=True,
+        )
+        return
     data = await state.get_data()
     total_price = data["service_price"] + data["design_price"]
 
@@ -684,20 +697,21 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         )
         if data.get("client_comment"):
             admin_text += f"❝ Пожелание: {data['client_comment']}\n"
-        if data.get("photo_file_id"):
-            await bot.send_photo(
-                1643723198,
-                photo=data["photo_file_id"],
-                caption=admin_text,
-            )
-        else:
-            await bot.send_message(1643723198, admin_text)
+        for admin_id in (ADMIN_IDS or [1643723198]):
+            if data.get("photo_file_id"):
+                await bot.send_photo(
+                    admin_id,
+                    photo=data["photo_file_id"],
+                    caption=admin_text,
+                )
+            else:
+                await bot.send_message(admin_id, admin_text)
 
-        if data.get("client_comment"):
-            await bot.send_message(
-                1643723198,
-                f"❝ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
-            )
+            if data.get("client_comment"):
+                await bot.send_message(
+                    admin_id,
+                    f"❝ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
+                )
         await bot.session.close()
     except Exception as e:
         log.exception("Не удалось уведомить админа о новом заказе: %s", e)
@@ -883,11 +897,12 @@ async def msg_client_chat(message: Message, state: FSMContext):
             from aiogram.client.default import DefaultBotProperties
             from aiogram.enums import ParseMode
             bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-            await bot.send_message(
-                1643723198,
-                f"❝ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
-                f"Заказ #{target_order['id']}:\n{message.text}",
-            )
+            for admin_id in (ADMIN_IDS or [1643723198]):
+                await bot.send_message(
+                    admin_id,
+                    f"❝ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
+                    f"Заказ #{target_order['id']}:\n{message.text}",
+                )
             await bot.session.close()
         except Exception as e:
             log.exception("Не удалось переслать сообщение админу: %s", e)

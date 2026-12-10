@@ -46,6 +46,18 @@ async def init_db() -> None:
             pass  # колонка уже существует
         await db.execute(
             """
+            CREATE TABLE IF NOT EXISTS blocked_users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                reason TEXT,
+                blocked_by INTEGER,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        await db.execute(
+            """
             CREATE TABLE IF NOT EXISTS order_comments (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 order_id INTEGER NOT NULL,
@@ -110,6 +122,66 @@ async def get_user_id_by_username(username: str) -> Optional[int]:
         )
         row = await cur.fetchone()
         return row[0] if row else None
+
+
+# ------------------------------------------------------------------
+# Заблокированные пользователи
+# ------------------------------------------------------------------
+
+async def block_user(
+    user_id: int,
+    username: Optional[str],
+    first_name: Optional[str],
+    reason: Optional[str] = None,
+    blocked_by: Optional[int] = None,
+) -> None:
+    """Блокирует пользователя (повторная блокировка обновляет данные)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """
+            INSERT INTO blocked_users (user_id, username, first_name, reason, blocked_by)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                username = excluded.username,
+                first_name = excluded.first_name,
+                reason = excluded.reason,
+                blocked_by = excluded.blocked_by
+            """,
+            (user_id, username, first_name, reason, blocked_by),
+        )
+        await db.commit()
+
+
+async def unblock_user(user_id: int) -> bool:
+    """Разблокирует пользователя. Возвращает True, если запись была."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("DELETE FROM blocked_users WHERE user_id = ?", (user_id,))
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def is_user_blocked(user_id: int) -> bool:
+    if user_id is None:
+        return False
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT 1 FROM blocked_users WHERE user_id = ?", (user_id,))
+        return (await cur.fetchone()) is not None
+
+
+async def get_blocked_user(user_id: int) -> Optional[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute("SELECT * FROM blocked_users WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def get_blocked_users() -> List[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute("SELECT * FROM blocked_users ORDER BY created_at DESC")
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
 
 
 async def set_user_phone(user_id: int, phone: str) -> None:
