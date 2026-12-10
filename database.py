@@ -202,6 +202,24 @@ async def count_orders() -> int:
     return await get_orders_count()
 
 
+async def get_all_orders() -> List[Dict[str, Any]]:
+    """Все заказы (без пагинации) — для автоочистки прошедших записей."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute("SELECT * FROM orders")
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+
+async def delete_order_by_id(order_id: int) -> None:
+    """Полностью удаляет заказ и связанные комментарии/сообщения чата."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM order_comments WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM order_messages WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+        await db.commit()
+
+
 async def get_orders(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = sqlite3.Row

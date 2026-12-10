@@ -19,3 +19,9 @@ services:
         sync: false
       - key: DB_PATH
         value: "nail_salon.db"
+      - key: TIMEZONE
+        value: "Europe/Moscow"
+      - key: CLEANUP_INTERVAL_MINUTES
+        value: "10"
+      - key: ORDER_CLEANUP_GRACE_MINUTES
+        value: "60"

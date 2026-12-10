@@ -7,10 +7,18 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, BotCommandScopeChat
 
-from config import BOT_TOKEN, ADMIN_ID_PREFIX, ADMIN_IDS, is_admin, GOOGLE_SHEETS_ID
+from config import (
+    BOT_TOKEN,
+    ADMIN_ID_PREFIX,
+    ADMIN_IDS,
+    is_admin,
+    GOOGLE_SHEETS_ID,
+    CLEANUP_INTERVAL_MINUTES,
+)
 from services.google_sheets import gs_service
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
 from services.recovery import restore_orders_from_sheet
+from services.cleanup import cleanup_past_orders
 from middlewares.admin_filter import AdminCallbackGuardMiddleware, AdminMessageGuardMiddleware
 from handlers.client import router as client_router
 from handlers.admin import router as admin_router
@@ -54,6 +62,18 @@ async def setup_commands(bot: Bot) -> None:
             log.warning("Не удалось очистить команды для админа %s: %s", admin_id, e)
 
 
+async def cleanup_loop() -> None:
+    """Периодически удаляет прошедшие записи из БД и Google-таблицы."""
+    # Небольшая пауза, чтобы не мешать восстановлению/старту
+    await asyncio.sleep(3)
+    while True:
+        try:
+            await cleanup_past_orders()
+        except Exception as e:
+            log.exception("Ошибка автоочистки прошедших записей: %s", e)
+        await asyncio.sleep(max(1, CLEANUP_INTERVAL_MINUTES) * 60)
+
+
 async def on_startup(bot: Bot) -> None:
     """Действия при запуске."""
     await init_db()
@@ -65,6 +85,9 @@ async def on_startup(bot: Bot) -> None:
             await restore_orders_from_sheet()
         except Exception as e:
             log.exception("Не удалось восстановить заказы из Google-таблицы: %s", e)
+
+    # Запускаем фоновую автоочистку прошедших записей
+    asyncio.create_task(cleanup_loop())
 
     # Загружаем и логируем текущие блокировки и расписание из БД (подтверждаем, что данные persistent)
     blocked = await get_blocked_slots()

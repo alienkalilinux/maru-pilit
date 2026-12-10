@@ -1,7 +1,17 @@
 import os
+import time
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Часовой пояс салона. На серверах (Render) по умолчанию UTC, из-за чего
+# datetime.now() и date.today() давали бы неверное время. Выставляем локальную зону.
+TIMEZONE = os.getenv("TIMEZONE", "Europe/Moscow")
+os.environ["TZ"] = TIMEZONE
+try:
+    time.tzset()  # доступно на Linux/macOS (Render), на Windows — нет
+except AttributeError:
+    pass
 
 # Токен бота (берется из .env, НЕ хардкодится в коде)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
@@ -27,6 +37,11 @@ GOOGLE_SHEETS_ID = os.getenv("GOOGLE_SHEETS_ID", "")
 WORK_START_HOUR = 10
 WORK_END_HOUR = 20
 SLOT_MINUTES = 60
+
+# Автоочистка прошедших записей: как часто проверять (мин) и через сколько
+# минут после начала записи удалять (по умолчанию — после окончания слота).
+CLEANUP_INTERVAL_MINUTES = int(os.getenv("CLEANUP_INTERVAL_MINUTES", "10"))
+ORDER_CLEANUP_GRACE_MINUTES = int(os.getenv("ORDER_CLEANUP_GRACE_MINUTES", str(SLOT_MINUTES)))
 
 
 # ============================================================================

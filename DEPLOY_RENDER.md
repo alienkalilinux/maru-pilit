@@ -16,6 +16,9 @@
 - `server.py` — HTTP health-сервер + бот + self-ping (чтобы бесплатный инстанс не засыпал).
 - `render.yaml` — Blueprint: web-сервис на free-плане, health-check `/health`.
 - Восстановление заказов из Google-таблицы при старте (`services/recovery.py`).
+- Автоочистка прошедших записей: раз в `CLEANUP_INTERVAL_MINUTES` минут записи,
+  время которых прошло, удаляются из БД и Google-таблицы (`services/cleanup.py`).
+- Часовой пояс салона `TIMEZONE=Europe/Moscow` — чтобы время на сервере (UTC) было верным.
 
 ## Шаги (один раз)
 
