@@ -1,5 +1,16 @@
 # Деплой на Render (бесплатно)
 
+## Статус: РАЗВЁРНУТО ✅
+
+- Сервис: `nail-salon-bot` — https://nail-salon-bot-hg9q.onrender.com
+- Health-check: https://nail-salon-bot-hg9q.onrender.com/health → `OK`
+- Бот `@marupilitbot` запущен в облаке (long polling).
+- Репозиторий: https://github.com/alienkalilinux/maru-pilit
+
+> ⚠️ После первого деплоя токены GitHub/Render, которыми делились в чате,
+> и токен бота из `.env.example` попали в публичную историю — их следует
+> перевыпустить (отозвать) и обновить в Render → Environment.
+
 ## Что уже готово в проекте
 - `Dockerfile` — образ с Python 3.12 и зависимостями.
 - `server.py` — HTTP health-сервер + бот + self-ping (чтобы бесплатный инстанс не засыпал).
