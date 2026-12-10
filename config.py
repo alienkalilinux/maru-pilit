@@ -1,0 +1,124 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Токен бота (берется из .env, НЕ хардкодится в коде)
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+
+# Префикс админского user_id. Админ — любой, чей Telegram ID начинается с "16".
+ADMIN_ID_PREFIX = os.getenv("ADMIN_ID_PREFIX", "16")
+
+# Явный список админов (опционально, через запятую). Если пуст — проверяем только по префиксу.
+_RAW_ADMIN_IDS = os.getenv("ADMIN_IDS", "")
+ADMIN_IDS = [int(x.strip()) for x in _RAW_ADMIN_IDS.split(",") if x.strip().isdigit()]
+
+# Путь к SQLite базе
+DB_PATH = os.getenv("DB_PATH", "nail_salon.db")
+
+# Google Sheets
+GOOGLE_CREDENTIALS_FILE = os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json")
+# На облачном хостинге ключ удобнее передавать через переменную окружения:
+# либо как JSON, либо как base64 от JSON.
+GOOGLE_CREDENTIALS_JSON = os.getenv("GOOGLE_CREDENTIALS_JSON", "")
+GOOGLE_SHEETS_ID = os.getenv("GOOGLE_SHEETS_ID", "")
+
+# Часовые настройки салона
+WORK_START_HOUR = 10
+WORK_END_HOUR = 20
+SLOT_MINUTES = 60
+
+
+# ============================================================================
+# ОПИСАНИЯ УСЛУГ, ПРЕПАРАТЫ, АЛЛЕРГЕНЫ
+# ============================================================================
+
+SERVICE_DESCRIPTIONS = {
+    "Маникюр без покрытия": {
+        "description": (
+            "Обрезание кутикулы, подпиливание формы, "
+            "при желании использование лечебного лака для ногтей, "
+            "масло для кутикулы."
+        ),
+    },
+    "Маникюр коротких ногтей": {
+        "description": (
+            "Обработка кутикулы, опил формы, "
+            "покрытие ногтей, масло для кутикулы."
+        ),
+    },
+    "Коррекция наращивания": {
+        "description": (
+            "Для тех, кто пришел с нарощенными ногтями. "
+            "Снятие покрытия, обработка кутикулы, укрепление гелем, "
+            "покрытие лаком, опил формы, масло для кутикулы."
+        ),
+    },
+    "Наращивание": {
+        "description": (
+            "Снятие покрытия если есть, "
+            "наращивание ногтей любой длины и формы, укрепление гелем, "
+            "покрытие лаком, масло для кутикулы."
+        ),
+    },
+    "Снятие покрытия": {
+        "description": (
+            "Снятие покрытия до голых ногтей."
+        ),
+    },
+}
+
+DESIGN_DESCRIPTIONS = {
+    "Однотон": {
+        "description": "В один тон любой цвет.",
+    },
+    "Простой дизайн": {
+        "description": "Кошачий глаз, втирка, френч, полька дот, стразы.",
+    },
+    "Сложный дизайн": {
+        "description": "Ручной рисунок, комбинация простых дизайнов, 3д.",
+    },
+}
+
+# Препараты и аллергены
+PRODUCTS_INFO = {
+    "Обезжириватель (изопропиловый спирт)": {
+        "warning": "Если есть аллергия на антисептики, может быть реакция на этот компонент.",
+    },
+    "Масло для ногтей": {
+        "warning": "Может содержать отдушки, которые вызывают аллергию у чувствительных людей.",
+    },
+}
+
+# Расписание по умолчанию: Сб и Вс фиксированы 11-22
+# Пн-Пт админ может изменить через админ-панель
+DEFAULT_MASTER_SCHEDULE = {
+    0: {"start_hour": 10, "end_hour": 20, "is_working": True},   # Пн
+    1: {"start_hour": 10, "end_hour": 20, "is_working": True},   # Вт
+    2: {"start_hour": 10, "end_hour": 20, "is_working": True},   # Ср
+    3: {"start_hour": 10, "end_hour": 20, "is_working": True},   # Чт
+    4: {"start_hour": 10, "end_hour": 20, "is_working": True},   # Пт
+    5: {"start_hour": 11, "end_hour": 22, "is_working": True},   # Сб
+    6: {"start_hour": 11, "end_hour": 22, "is_working": True},   # Вс
+}
+
+# Анализ подбора маникюра (за доп плату)
+ANALYSIS_PRICE = 500
+ANALYSIS_DESCRIPTION = (
+    "За доплату 500р. мастер подберет подходящий тип маникюра и дизайна "
+    "под вашу форму ногтей, состояние кожи и предпочтения."
+)
+
+
+def is_admin(user_id: int) -> bool:
+    """Админ — если user_id в явном списке ИЛИ начинается с ADMIN_ID_PREFIX."""
+    if user_id in ADMIN_IDS:
+        return True
+    return str(user_id).startswith(ADMIN_ID_PREFIX)
+
+
+def is_admin_str(user_id_str: str) -> bool:
+    """Проверка по строке (для callback_data и т.п.)."""
+    if user_id_str.isdigit() and int(user_id_str) in ADMIN_IDS:
+        return True
+    return user_id_str.startswith(ADMIN_ID_PREFIX)

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Календарь записей — Админ салона маникюра</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #1a1a2e;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(255,255,255,0.95);
+            border-radius: 16px;
+            padding: 20px 28px;
+            margin-bottom: 24px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+        }
+        .month-nav {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .btn-nav {
+            background: #667eea;
+            border: none;
+            color: white;
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s;
+        }
+        .btn-nav:hover { transform: scale(1.05); background: #5568d3; }
+        .month-title {
+            font-size: 22px;
+            font-weight: 700;
+            color: #2d3436;
+        }
+        .today-badge {
+            font-size: 13px;
+            background: #ff6b6b;
+            color: white;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+        .calendar-grid {
+            background: rgba(255,255,255,0.95);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+        }
+        .week-header {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            background: #f1f2f6;
+            padding: 12px;
+        }
+        .week-day {
+            text-align: center;
+            font-weight: 600;
+            font-size: 14px;
+            color: #636e72;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .week-row {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+        }
+        .day-cell {
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 4px;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s;
+            border: 2px solid transparent;
+        }
+        .day-cell:hover { background: #f8f9fa; }
+        .day-cell.is-today {
+            background: #ffeaa7;
+            border-color: #fdcb6e;
+            font-weight: 700;
+        }
+        .day-cell.is-past { opacity: 0.5; pointer-events: none; }
+        .day-cell.is-past .appointments { display: none; }
+        .day-number {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: #2d3436;
+        }
+        .day-cell.is-today .day-number { color: #d63031; }
+        .appointments {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            justify-content: center;
+        }
+        .app-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .app-dot.pending { background: #ffeaa7; border: 1px solid #fdcb6e; }
+        .app-dot.confirmed { background: #55efc4; border: 1px solid #00b894; }
+        .app-dot.cancelled { background: #fab1a0; border: 1px solid #e17055; }
+        .day-cell.is-today .app-dot { transform: scale(1.1); }
+        .empty-cell { aspect-ratio: 1; }
+        .float-btn {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            background: #667eea;
+            color: white;
+            border: none;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 24px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            z-index: 100;
+            transition: transform 0.2s;
+        }
+        .float-btn:hover { transform: scale(1.1); }
+        .alert {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 14px 24px;
+            border-radius: 10px;
+            color: white;
+            font-weight: 600;
+            z-index: 1000;
+            animation: slideDown 0.3s ease;
+        }
+        .alert.success { background: #00b894; }
+        .alert.error { background: #d63031; }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+            to { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+        .view-toggle {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .view-btn {
+            padding: 8px 16px;
+            border: 1px solid rgba(255,255,255,0.3);
+            background: rgba(255,255,255,0.15);
+            color: white;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+        }
+        .view-btn.active { background: rgba(255,255,255,0.3); border-color: white; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div class="month-nav">
+            <a href="{{ url_for('calendar_view', year=prev_year, month=prev_month) }}" class="btn-nav">&#10094;</a>
+            <div class="month-title">{{ cal.month_name }} {{ cal.year }}</div>
+            <a href="{{ url_for('calendar_view', year=next_year, month=next_month) }}" class="btn-nav">&#10095;</a>
+        </div>
+        <span class="today-badge">Админ-панель салона маникюра</span>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert {{ 'success' if category == 'success' else 'error' }}">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="view-toggle">
+        <span class="view-btn active">Календарь</span>
+        <a href="{{ url_for('index') }}" class="view-btn">Все записи</a>
+    </div>
+
+    <div class="calendar-grid">
+        <div class="week-header">
+            <div class="week-day">Пн</div>
+            <div class="week-day">Вт</div>
+            <div class="week-day">Ср</div>
+            <div class="week-day">Чт</div>
+            <div class="week-day">Пт</div>
+            <div class="week-day">Сб</div>
+            <div class="week-day">Вс</div>
+        </div>
+        {% for week in cal.weeks %}
+        <div class="week-row">
+            {% for day in week %}
+                {% if day is none %}
+                    <div class="empty-cell"></div>
+                {% else %}
+                    <div class="day-cell {% if day.is_today %}is-today{% endif %}{% if day.is_past %}is-past{% endif %}">
+                        <div class="day-number">{{ day.day }}</div>
+                        <div class="appointments">
+                            {% for app in day.appointments %}
+                                <span class="app-dot {{ app.status }}" title="{{ app.first_name }} — {{ app.service_name or app.custom_service_text }}"></span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+
+    <button class="float-btn" title="Все записи">📋</button>
+</div>
+</body>
+</html>

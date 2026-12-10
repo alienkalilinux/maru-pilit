@@ -1,0 +1,110 @@
+import asyncio
+import logging
+import sys
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.types import BotCommand, BotCommandScopeChat
+
+from config import BOT_TOKEN, ADMIN_ID_PREFIX, ADMIN_IDS, is_admin, GOOGLE_SHEETS_ID
+from services.google_sheets import gs_service
+from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
+from services.recovery import restore_orders_from_sheet
+from middlewares.admin_filter import AdminCallbackGuardMiddleware, AdminMessageGuardMiddleware
+from handlers.client import router as client_router
+from handlers.admin import router as admin_router
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+log = logging.getLogger(__name__)
+
+
+def setup_middlewares(dp: Dispatcher) -> None:
+    """Регистрирует middleware защиты админки."""
+    dp.message.middleware(AdminMessageGuardMiddleware())
+    dp.callback_query.middleware(AdminCallbackGuardMiddleware())
+
+
+def setup_routers(dp: Dispatcher) -> None:
+    """Подключает роутеры."""
+    dp.include_router(client_router)
+    dp.include_router(admin_router)
+
+
+async def setup_commands(bot: Bot) -> None:
+    """
+    В меню команд оставляем только /start.
+    Админские команды (/admin, /orders) остаются рабочими, но в меню не показываются.
+    """
+    only_start = [BotCommand(command="start", description="Главное меню")]
+
+    # Глобально — только /start
+    await bot.set_my_commands(only_start)
+
+    # Убираем ранее установленные расширенные наборы у админов,
+    # чтобы у них в меню тоже остался только /start.
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=admin_id))
+        except Exception as e:
+            log.warning("Не удалось очистить команды для админа %s: %s", admin_id, e)
+
+
+async def on_startup(bot: Bot) -> None:
+    """Действия при запуске."""
+    await init_db()
+    await init_master_schedule()
+    await setup_commands(bot)
+    if gs_service.initialize():
+        # Если база потерялась (бесплатный хостинг) — восстанавливаем заказы из таблицы
+        try:
+            await restore_orders_from_sheet()
+        except Exception as e:
+            log.exception("Не удалось восстановить заказы из Google-таблицы: %s", e)
+
+    # Загружаем и логируем текущие блокировки и расписание из БД (подтверждаем, что данные persistent)
+    blocked = await get_blocked_slots()
+    schedule = await get_master_schedule()
+    busy = await get_busy_slots()
+    log.info("Загружено из БД: %d заблокированных слотов, %d busy слотов, расписание мастера (%d дней)",
+             len(blocked), len(busy), len(schedule))
+    log.info("Бот запущен. Админ-префикс: %s", ADMIN_ID_PREFIX)
+
+
+async def on_shutdown(bot: Bot) -> None:
+    await bot.session.close()
+    log.info("Бот остановлен.")
+
+
+async def main() -> None:
+    if not BOT_TOKEN:
+        log.error("BOT_TOKEN не задан в .env!")
+        sys.exit(1)
+
+    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
+
+    setup_middlewares(dp)
+    setup_routers(dp)
+
+    dp.startup.register(on_startup)
+    dp.shutdown.register(on_shutdown)
+
+    # Глобальный обработчик ошибок — чтобы видеть, почему бот "молчит"
+    @dp.errors()
+    async def global_error_handler(event, exception=None):
+        log.exception("Необработанное исключение: %s", exception)
+        return True
+
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        log.info("Остановка по запросу пользователя.")

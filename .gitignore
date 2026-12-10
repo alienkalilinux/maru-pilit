@@ -1,0 +1,27 @@
+# Секреты
+.env
+credentials.json
+
+# База данных
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Логи
+*.log
+bot.out
+bot.err
+web.out
+web.err
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# Системное
+.DS_Store
+Thumbs.db

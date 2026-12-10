@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: nail-salon-bot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_ID_PREFIX
+        value: "16"
+      - key: ADMIN_IDS
+        sync: false
+      - key: GOOGLE_SHEETS_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+      - key: DB_PATH
+        value: "nail_salon.db"

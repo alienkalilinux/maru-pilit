@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Запись №{{ ap.id }} — Админ салона маникюра</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #1a1a2e;
+        }
+        .container { max-width: 700px; margin: 0 auto; }
+        .card {
+            background: rgba(255,255,255,0.95);
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+        }
+        .card h2 {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 20px;
+            color: #2d3436;
+        }
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid #f1f2f6;
+        }
+        .info-row:last-child { border-bottom: none; }
+        .info-label { font-weight: 500; color: #636e72; }
+        .info-value { font-weight: 600; color: #2d3436; }
+        .status-badge {
+            display: inline-block;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 13px;
+        }
+        .status-pending { background: #ffeaa7; color: #b7950b; }
+        .status-confirmed { background: #55efc4; color: #00b894; }
+        .status-cancelled { background: #fab1a0; color: #d63031; }
+        .btn-group { display: flex; gap: 10px; margin-top: 20px; }
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+            transition: transform 0.2s;
+        }
+        .btn:hover { transform: translateY(-2px); }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-secondary { background: #b2bec3; color: #2d3436; }
+        .btn-danger { background: #d63031; color: white; }
+        .btn-success { background: #00b894; color: white; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: #636e72;
+            font-size: 14px;
+        }
+        .form-group textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #dfe6e9;
+            border-radius: 10px;
+            font-family: inherit;
+            font-size: 14px;
+            resize: vertical;
+        }
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        .back-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 600;
+            margin-bottom: 20px;
+        }
+        .back-link:hover { text-decoration: underline; }
+        .flash {
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        .flash.success { background: #d1fae5; color: #065f46; border: 1px solid #86efac; }
+        .flash.error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <a href="{{ url_for('calendar_view', year=ap.appointment_date[:4], month=ap.appointment_date[5:7]) }}" class="back-link">← Назад к календарю</a>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="flash {{ category }}">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="card">
+        <h2>Запись №{{ ap.id }}</h2>
+        <div class="info-row">
+            <span class="info-label">Клиент</span>
+            <span class="info-value">{{ ap.first_name or '—' }} {% if ap.username %}(@{{ ap.username }}){% endif %}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Телефон</span>
+            <span class="info-value">{{ ap.client_phone or '—' }}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Услуга</span>
+            <span class="info-value">{{ ap.service_name or ap.custom_service_text or '—' }}</span>
+        </div>
+        {% if ap.design %}
+        <div class="info-row">
+            <span class="info-label">Дизайн</span>
+            <span class="info-value">{{ ap.design }} {% if ap.design_price %}(+{{ ap.design_price }} р.){% endif %}</span>
+        </div>
+        {% endif %}
+        <div class="info-row">
+            <span class="info-label">Итоговая цена</span>
+            <span class="info-value">{{ ap.total_price or '—' }} ₽</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Дата и время</span>
+            <span class="info-value">{{ ap.appointment_date | format_date(ap.appointment_time) }}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Статус</span>
+            <span class="info-value">
+                <span class="status-badge status-{{ ap.status }}">
+                    {% if ap.status == 'confirmed' %}Подтверждена{% elif ap.status == 'cancelled' %}Отменена{% else %}Ожидает{% endif %}
+                </span>
+            </span>
+        </div>
+        {% if ap.admin_comment %}
+        <div class="info-row">
+            <span class="info-label">Комментарий админа</span>
+            <span class="info-value">{{ ap.admin_comment }}</span>
+        </div>
+        {% endif %}
+
+        <div class="btn-group">
+            <form method="POST" action="{{ url_for('appointment_status', appointment_id=ap.id) }}" style="display:inline;">
+                <select name="status" style="padding:8px 12px; border-radius:8px; border:2px solid #dfe6e9; font-family:inherit;">
+                    <option value="pending" {% if ap.status == 'pending' %}selected{% endif %}>Ожидает</option>
+                    <option value="confirmed" {% if ap.status == 'confirmed' %}selected{% endif %}>Подтверждена</option>
+                    <option value="cancelled" {% if ap.status == 'cancelled' %}selected{% endif %}>Отменена</option>
+                </select>
+                <button type="submit" class="btn btn-primary">Изменить статус</button>
+            </form>
+        </div>
+
+        <div class="card" style="margin-top:24px;">
+            <h3 style="margin-bottom:16px; font-size:18px; color:#2d3436;">Добавить комментарий</h3>
+            <form method="POST" action="{{ url_for('appointment_comment', appointment_id=ap.id) }}">
+                <div class="form-group">
+                    <textarea name="comment" rows="4" placeholder="Ваш комментарий к записи..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-success">Добавить комментарий</button>
+            </form>
+        </div>
+    </div>
+</div>
+</body>
+</html>
