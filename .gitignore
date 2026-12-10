@@ -1,6 +1,7 @@
 # Секреты
 .env
 credentials.json
+credentials_b64.txt
 
 # База данных
 *.db
