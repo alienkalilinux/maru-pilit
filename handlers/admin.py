@@ -219,8 +219,14 @@ async def cb_admin_block_user(callback: CallbackQuery):
         return
     order_id = int(callback.data.split(":")[2])
     order = await get_order(order_id)
-    if not order or order["user_id"] is None:
+    if not order:
         await callback.answer("Заказ не найден", show_alert=True)
+        return
+    if not order["user_id"]:
+        await callback.answer(
+            "У этого клиента нет Telegram ID (заказ восстановлен из таблицы) — блокировка недоступна.",
+            show_alert=True,
+        )
         return
     if is_admin(order["user_id"]):
         await callback.answer("Нельзя заблокировать администратора", show_alert=True)
@@ -259,7 +265,7 @@ async def cb_admin_unblock_user_from_order(callback: CallbackQuery):
         return
     order_id = int(callback.data.split(":")[2])
     order = await get_order(order_id)
-    if not order or order["user_id"] is None:
+    if not order or not order["user_id"]:
         await callback.answer("Заказ не найден", show_alert=True)
         return
 
