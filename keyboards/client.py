@@ -16,9 +16,9 @@ def format_slot_label(date_str: str, time_str: str) -> str:
 def client_main_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="✧ Записаться", callback_data="client:book")],
-            [InlineKeyboardButton(text="▦ Мои записи", callback_data="client:my_orders")],
-            [InlineKeyboardButton(text="ⓘ Подробнее о салоне", callback_data="client:about")],
+            [InlineKeyboardButton(text="★ Записаться", callback_data="client:book")],
+            [InlineKeyboardButton(text="★ Мои записи", callback_data="client:my_orders")],
+            [InlineKeyboardButton(text="★ Подробнее о салоне", callback_data="client:about")],
             [InlineKeyboardButton(text="? Помощь", callback_data="client:help")],
         ]
     )
@@ -165,7 +165,7 @@ def order_confirm_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="✓ Подтвердить запись", callback_data="order:confirm")],
-            [InlineKeyboardButton(text="✎ Изменить", callback_data="order:change")],
+            [InlineKeyboardButton(text="★ Изменить", callback_data="order:change")],
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
         ]
     )

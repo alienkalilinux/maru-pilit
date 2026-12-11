@@ -17,7 +17,7 @@ from config import (
 )
 from services.google_sheets import gs_service
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
-from services.recovery import restore_orders_from_sheet
+from services.recovery import restore_orders_from_sheet, restore_blocked_users_from_sheet
 from services.cleanup import cleanup_past_orders
 from middlewares.admin_filter import AdminCallbackGuardMiddleware, AdminMessageGuardMiddleware
 from handlers.client import router as client_router
@@ -85,6 +85,10 @@ async def on_startup(bot: Bot) -> None:
             await restore_orders_from_sheet()
         except Exception as e:
             log.exception("Не удалось восстановить заказы из Google-таблицы: %s", e)
+        try:
+            await restore_blocked_users_from_sheet()
+        except Exception as e:
+            log.exception("Не удалось восстановить заблокированных пользователей: %s", e)
 
     # Запускаем фоновую автоочистку прошедших записей
     asyncio.create_task(cleanup_loop())
