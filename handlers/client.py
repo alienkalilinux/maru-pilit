@@ -96,7 +96,7 @@ async def cmd_start(message: Message, state: FSMContext):
     if is_admin(message.from_user.id):
         sheets_url = f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
         await message.answer(
-            "★ Админ-панель салона маникюра",
+            "✦ Админ-панель салона маникюра",
             reply_markup=admin_main_menu(sheets_url),
         )
     else:
@@ -104,15 +104,15 @@ async def cmd_start(message: Message, state: FSMContext):
             "===== ДОБРО ПОЖАЛОВАТЬ =====\n\n"
             "Мы создаем идеальный маникюр, уделяя внимание каждой детали. Ознакомьтесь с нашими услугами:\n\n"
             "ОСНОВНЫЕ УСЛУГИ\n"
-            "★ Маникюр без покрытия — 1.000р.\n"
-            "★ Маникюр коротких ногтей — 1.500р.\n"
-            "★ Коррекция наращивания — 2.000р.\n"
-            "★ Наращивание — 2.500р.\n"
-            "★ Снятие покрытия — 500р.\n\n"
+            "• Маникюр без покрытия — 1.000р.\n"
+            "• Маникюр коротких ногтей — 1.500р.\n"
+            "• Коррекция наращивания — 2.000р.\n"
+            "• Наращивание — 2.500р.\n"
+            "• Снятие покрытия — 500р.\n\n"
             "ДИЗАЙН НОГТЕЙ\n"
-            "★ Однотон — + 0р.\n"
-            "★ Простой дизайн — + 500р.\n"
-            "★ Сложный дизайн — + 1.000р.\n\n"
+            "• Однотон — + 0р.\n"
+            "• Простой дизайн — + 500р.\n"
+            "• Сложный дизайн — + 1.000р.\n\n"
             "-------------------------\n"
             "Для выбора услуги и записи нажмите кнопку ниже."
         )
@@ -122,12 +122,12 @@ async def cmd_start(message: Message, state: FSMContext):
 @router.message(Command("help"))
 async def cmd_help(message: Message):
     if is_admin(message.from_user.id):
-        await message.answer("Админ-панель: ★ Заказы, ★ Расписание, ★ Настройки.")
+        await message.answer("Админ-панель: ▤ Заказы, ▦ Расписание, ✧ Настройки.")
         return
     await message.answer(
-        "★ Записаться — создать новую запись на маникюр\n"
-        "★ Мои записи — ваши текущие записи\n"
-        "★ Подробнее о салоне — описание услуг, препаратов и примеров\n"
+        "✧ Записаться — создать новую запись на маникюр\n"
+        "▦ Мои записи — ваши текущие записи\n"
+        "ⓘ Подробнее о салоне — описание услуг, препаратов и примеров\n"
         "? Помощь — эта справка",
         reply_markup=client_main_menu(),
     )
@@ -139,9 +139,9 @@ async def cb_client_help(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await callback.message.edit_text(
-        "★ Записаться — создать новую запись на маникюр\n"
-        "★ Мои записи — ваши текущие записи\n"
-        "★ Подробнее о салоне — описание услуг, препаратов и примеров\n"
+        "✧ Записаться — создать новую запись на маникюр\n"
+        "▦ Мои записи — ваши текущие записи\n"
+        "ⓘ Подробнее о салоне — описание услуг, препаратов и примеров\n"
         "? Помощь — эта справка",
         reply_markup=client_main_menu(),
     )
@@ -163,37 +163,37 @@ async def cb_client_about(callback: CallbackQuery):
         "Мы создаем идеальный маникюр, уделяя внимание каждой детали.\n\n"
         "-------------------------\n\n"
         "УСЛУГИ:\n"
-        "★ Маникюр без покрытия — 1000р.\n"
+        "• Маникюр без покрытия — 1000р.\n"
         "  Обрезание кутикулы, подпиливание формы, при желании использование лечебного лака для ногтей, масло для кутикулы.\n\n"
-        "★ Маникюр коротких ногтей — 1500р.\n"
+        "• Маникюр коротких ногтей — 1500р.\n"
         "  Обработка кутикулы, опил формы, покрытие ногтей, масло для кутикулы.\n\n"
-        "★ Коррекция наращивания — 2000р.\n"
+        "• Коррекция наращивания — 2000р.\n"
         "  Для тех, кто пришел с нарощенными ногтями. Снятие покрытия, обработка кутикулы, укрепление гелем, покрытие лаком, опил формы, масло для кутикулы.\n\n"
-        "★ Наращивание — 2500р.\n"
+        "• Наращивание — 2500р.\n"
         "  Снятие покрытия если есть, наращивание ногтей любой длины и формы, укрепление гелем, покрытие лаком, масло для кутикулы.\n\n"
-        "★ Снятие покрытия — 500р.\n"
+        "• Снятие покрытия — 500р.\n"
         "  Снятие покрытия до голых ногтей.\n\n"
         "-------------------------\n\n"
         "ДИЗАЙН:\n"
-        "★ Однотон — В один тон любой цвет.\n"
-        "★ Простой дизайн — Кошачий глаз, втирка, френч, полька дот, стразы.\n"
-        "★ Сложный дизайн — Ручной рисунок, комбинация простых дизайнов, 3д.\n\n"
+        "• Однотон — В один тон любой цвет.\n"
+        "• Простой дизайн — Кошачий глаз, втирка, френч, полька дот, стразы.\n"
+        "• Сложный дизайн — Ручной рисунок, комбинация простых дизайнов, 3д.\n\n"
         "-------------------------\n\n"
         "ПРЕПАРАТЫ И АЛЛЕРГЕНЫ:\n"
-        "★ Обезжириватель (изопропиловый спирт) — Если есть аллергия на антисептики, может быть реакция на этот компонент.\n"
-        "★ Масло для ногтей — Может содержать отдушки, которые вызывают аллергию у чувствительных людей.\n\n"
+        "• Обезжириватель (изопропиловый спирт) — Если есть аллергия на антисептики, может быть реакция на этот компонент.\n"
+        "• Масло для ногтей — Может содержать отдушки, которые вызывают аллергию у чувствительных людей.\n\n"
         "-------------------------\n\n"
         "РАСПИСАНИЕ:\n"
-        "★ Пн – Пт: по договоренности\n"
-        "★ Сб: 11:00 — 22:00\n"
-        "★ Вс: 11:00 — 22:00\n\n"
+        "• Пн – Пт: по договоренности\n"
+        "• Сб: 11:00 — 22:00\n"
+        "• Вс: 11:00 — 22:00\n\n"
         "-------------------------\n\n"
         "АНАЛИЗ МАНИКЮРА (за доплату):\n"
         "За доплату 500р. мастер подберет подходящий тип маникюра и дизайна под вашу форму ногтей, состояние кожи и предпочтения.\n\n"
         "-------------------------\n\n"
         "ВАЖНО ЗНАТЬ:\n"
-        "★ Запись возможна только на следующий день и далее.\n"
-        "★ Заблокированные даты и время не доступны для записи."
+        "• Запись возможна только на следующий день и далее.\n"
+        "• Заблокированные даты и время не доступны для записи."
     )
     await callback.message.edit_text(about_text, reply_markup=back_to_menu_keyboard())
     await callback.answer()
@@ -221,11 +221,11 @@ async def cb_client_book(callback: CallbackQuery, state: FSMContext):
         "====== ВЫБОР УСЛУГИ ======\n\n"
         "Пожалуйста, выберите желаемую услугу:\n\n"
         "ОСНОВНЫЕ УСЛУГИ\n"
-        "★ Маникюр без покрытия — 1.000р.\n"
-        "★ Маникюр коротких ногтей — 1.500р.\n"
-        "★ Коррекция наращивания — 2.000р.\n"
-        "★ Наращивание — 2.500р.\n"
-        "★ Снятие покрытия — 500р.\n\n"
+        "• Маникюр без покрытия — 1.000р.\n"
+        "• Маникюр коротких ногтей — 1.500р.\n"
+        "• Коррекция наращивания — 2.000р.\n"
+        "• Наращивание — 2.500р.\n"
+        "• Снятие покрытия — 500р.\n\n"
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
@@ -259,9 +259,9 @@ async def cb_choose_service(callback: CallbackQuery, state: FSMContext):
         "====== ВЫБОР ДИЗАЙНА ======\n\n"
         "Выберите вариант оформления ваших ногтей:\n\n"
         "ДИЗАЙН НОГТЕЙ\n"
-        "★ Однотон — + 0р.\n"
-        "★ Простой дизайн — + 500р.\n"
-        "★ Сложный дизайн — + 1.000р.\n\n"
+        "• Однотон — + 0р.\n"
+        "• Простой дизайн — + 500р.\n"
+        "• Сложный дизайн — + 1.000р.\n\n"
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать дизайн."
     )
@@ -302,11 +302,11 @@ async def cb_back_to_services(callback: CallbackQuery, state: FSMContext):
         "====== ВЫБОР УСЛУГИ ======\n\n"
         "Пожалуйста, выберите желаемую услугу:\n\n"
         "ОСНОВНЫЕ УСЛУГИ\n"
-        "★ Маникюр без покрытия — 1.000р.\n"
-        "★ Маникюр коротких ногтей — 1.500р.\n"
-        "★ Коррекция наращивания — 2.000р.\n"
-        "★ Наращивание — 2.500р.\n"
-        "★ Снятие покрытия — 500р.\n\n"
+        "• Маникюр без покрытия — 1.000р.\n"
+        "• Маникюр коротких ногтей — 1.500р.\n"
+        "• Коррекция наращивания — 2.000р.\n"
+        "• Наращивание — 2.500р.\n"
+        "• Снятие покрытия — 500р.\n\n"
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
@@ -434,18 +434,18 @@ async def cb_choose_time(callback: CallbackQuery, state: FSMContext):
     label = format_slot_label(date_str, time_str)
     data = await state.get_data()
     total_price = data["service_price"] + data["design_price"]
-    design_line = f"\n★ Дизайн: {data['design_name']} (+{data['design_price']} ₽)" if data["design_name"] != "Без дизайна" else ""
+    design_line = f"\n✦ Дизайн: {data['design_name']} (+{data['design_price']} ₽)" if data["design_name"] != "Без дизайна" else ""
 
     confirm_text = (
         "==== ПРОВЕРЬТЕ ДАННЫЕ ====\n\n"
         "Пожалуйста, внимательно проверьте информацию:\n\n"
         "ДЕТАЛИ УСЛУГИ\n"
-        f"★ Услуга: {data['service_name']}\n"
+        f"✧ Услуга: {data['service_name']}\n"
         f"{design_line}\n\n"
         f"ИТОГО К ОПЛАТЕ: {total_price} р.\n\n"
         "-------------------------\n\n"
         "КОНТАКТЫ И ВРЕМЯ\n"
-        f"★ Дата и время: {label}\n"
+        f"▦ Дата и время: {label}\n"
     )
     await callback.message.edit_text(confirm_text, reply_markup=order_confirm_keyboard())
     await callback.answer()
@@ -546,15 +546,15 @@ async def msg_enter_comment_photo(message: Message, state: FSMContext):
         "==== ПРОВЕРЬТЕ ДАННЫЕ ====\n\n"
         "Пожалуйста, внимательно проверьте информацию:\n\n"
         "ДЕТАЛИ УСЛУГИ\n"
-        f"★ Услуга: {data['service_name']}\n"
-        f"★ Дизайн: {data['design_name']}\n\n"
+        f"✧ Услуга: {data['service_name']}\n"
+        f"✦ Дизайн: {data['design_name']}\n\n"
         f"ИТОГО К ОПЛАТЕ: {total_price} р.\n\n"
         "-------------------------\n\n"
         "КОНТАКТЫ И ВРЕМЯ\n"
-        f"★ Дата и время: {label}\n"
-        f"★ Имя: {data['client_name']}\n"
-        f"★ Телефон: {data['client_phone']}\n"
-        f"★ Пожелания: {data.get('client_comment') or 'Нет'}\n\n"
+        f"▦ Дата и время: {label}\n"
+        f"◉ Имя: {data['client_name']}\n"
+        f"✆ Телефон: {data['client_phone']}\n"
+        f"• Пожелания: {data.get('client_comment') or 'Нет'}\n\n"
         "-------------------------\n"
         "Все верно? Нажмите кнопку ниже для подтверждения."
     )
@@ -577,15 +577,15 @@ async def msg_enter_comment_text(message: Message, state: FSMContext):
         "==== ПРОВЕРЬТЕ ДАННЫЕ ====\n\n"
         "Пожалуйста, внимательно проверьте информацию:\n\n"
         "ДЕТАЛИ УСЛУГИ\n"
-        f"★ Услуга: {data['service_name']}\n"
-        f"★ Дизайн: {data['design_name']}\n\n"
+        f"✧ Услуга: {data['service_name']}\n"
+        f"✦ Дизайн: {data['design_name']}\n\n"
         f"ИТОГО К ОПЛАТЕ: {total_price} р.\n\n"
         "-------------------------\n\n"
         "КОНТАКТЫ И ВРЕМЯ\n"
-        f"★ Дата и время: {label}\n"
-        f"★ Имя: {data['client_name']}\n"
-        f"★ Телефон: {data['client_phone']}\n"
-        f"★ Пожелания: {comment or 'Нет'}\n\n"
+        f"▦ Дата и время: {label}\n"
+        f"◉ Имя: {data['client_name']}\n"
+        f"✆ Телефон: {data['client_phone']}\n"
+        f"• Пожелания: {comment or 'Нет'}\n\n"
         "-------------------------\n"
         "Все верно? Нажмите кнопку ниже для подтверждения."
     )
@@ -688,15 +688,15 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         from aiogram.enums import ParseMode
         bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         admin_text = (
-            f"★ Новый заказ #{order_id}\n"
+            f"✚ Новый заказ #{order_id}\n"
             f"Клиент: {callback.from_user.first_name} (@{callback.from_user.username})\n"
             f"Услуга: {data['service_name']} + {data['design_name']}\n"
-            f"★ {label}\n"
-            f"★ {total_price} ₽\n"
-            f"★ Телефон: {data.get('client_phone') or '—'}\n"
+            f"▦ {label}\n"
+            f"◈ {total_price} ₽\n"
+            f"✆ Телефон: {data.get('client_phone') or '—'}\n"
         )
         if data.get("client_comment"):
-            admin_text += f"★ Пожелание: {data['client_comment']}\n"
+            admin_text += f"❝ Пожелание: {data['client_comment']}\n"
         for admin_id in (ADMIN_IDS or [1643723198]):
             if data.get("photo_file_id"):
                 await bot.send_photo(
@@ -710,7 +710,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
             if data.get("client_comment"):
                 await bot.send_message(
                     admin_id,
-                    f"★ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
+                    f"❝ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
                 )
         await bot.session.close()
     except Exception as e:
@@ -740,11 +740,11 @@ async def cb_change(callback: CallbackQuery, state: FSMContext):
         "====== ВЫБОР УСЛУГИ ======\n\n"
         "Пожалуйста, выберите желаемую услугу:\n\n"
         "ОСНОВНЫЕ УСЛУГИ\n"
-        "★ Маникюр без покрытия — 1.000р.\n"
-        "★ Маникюр коротких ногтей — 1.500р.\n"
-        "★ Коррекция наращивания — 2.000р.\n"
-        "★ Наращивание — 2.500р.\n"
-        "★ Снятие покрытия — 500р.\n\n"
+        "• Маникюр без покрытия — 1.000р.\n"
+        "• Маникюр коротких ногтей — 1.500р.\n"
+        "• Коррекция наращивания — 2.000р.\n"
+        "• Наращивание — 2.500р.\n"
+        "• Снятие покрытия — 500р.\n\n"
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
@@ -793,13 +793,13 @@ async def cb_client_order_detail(callback: CallbackQuery):
     status_ru = {"new": "Новый", "confirmed": "Подтверждён", "cancelled": "Отменён", "done": "Завершён"}.get(order["status"], order["status"])
     text = (
         f"Заказ #{order['id']}\n"
-        f"★ {order['service']}\n"
-        f"★ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
-        f"★ {order['price']} р.\n"
+        f"✧ {order['service']}\n"
+        f"▦ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
+        f"◈ {order['price']} р.\n"
         f"Статус: {status_ru}\n"
     )
     if order.get("client_comment"):
-        text += f"★ Пожелание: {order['client_comment']}\n"
+        text += f"❝ Пожелание: {order['client_comment']}\n"
     can_cancel = order["status"] == "new"
     await callback.message.edit_text(text, reply_markup=order_detail_keyboard(order_id, can_cancel=can_cancel))
     await callback.answer()
@@ -849,11 +849,11 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
         f"✕ Заказ #{order_id} отменён клиентом\n"
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
         f"Услуга: {order['service']}\n"
-        f"★ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
-        f"★ {order['price']} ₽\n"
+        f"▦ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
+        f"◈ {order['price']} ₽\n"
     )
     if order.get("client_comment"):
-        admin_text += f"★ Пожелание: {order['client_comment']}\n"
+        admin_text += f"❝ Пожелание: {order['client_comment']}\n"
 
     admin_ids = ADMIN_IDS if ADMIN_IDS else [1643723198]
     for admin_id in admin_ids:
@@ -900,7 +900,7 @@ async def msg_client_chat(message: Message, state: FSMContext):
             for admin_id in (ADMIN_IDS or [1643723198]):
                 await bot.send_message(
                     admin_id,
-                    f"★ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
+                    f"❝ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
                     f"Заказ #{target_order['id']}:\n{message.text}",
                 )
             await bot.session.close()
@@ -908,6 +908,6 @@ async def msg_client_chat(message: Message, state: FSMContext):
             log.exception("Не удалось переслать сообщение админу: %s", e)
     else:
         await message.answer(
-            "У вас нет активных заказов. Создайте запись через кнопку ★ Записаться.",
+            "У вас нет активных заказов. Создайте запись через кнопку ✧ Записаться.",
             reply_markup=client_main_menu(),
         )
