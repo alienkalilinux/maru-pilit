@@ -5,6 +5,7 @@ import sys
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import BotCommand, BotCommandScopeChat
 
 from config import (
@@ -58,6 +59,12 @@ async def setup_commands(bot: Bot) -> None:
     for admin_id in ADMIN_IDS:
         try:
             await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=admin_id))
+        except TelegramBadRequest as e:
+            if "chat not found" in str(e).lower():
+                # Админ ещё не писал боту — это нормально, не пугаем в логах.
+                log.debug("Команды для админа %s пока нечего очищать: %s", admin_id, e)
+            else:
+                log.warning("Не удалось очистить команды для админа %s: %s", admin_id, e)
         except Exception as e:
             log.warning("Не удалось очистить команды для админа %s: %s", admin_id, e)
 
@@ -103,8 +110,13 @@ async def on_startup(bot: Bot) -> None:
 
 
 async def on_shutdown(bot: Bot) -> None:
+    global _shutting_down
+    _shutting_down = True
     await bot.session.close()
     log.info("Бот остановлен.")
+
+
+_shutting_down = False
 
 
 async def main() -> None:
@@ -124,10 +136,23 @@ async def main() -> None:
     # Глобальный обработчик ошибок — чтобы видеть, почему бот "молчит"
     @dp.errors()
     async def global_error_handler(event, exception=None):
+        if isinstance(exception, TelegramBadRequest):
+            text = str(exception).lower()
+            # Безобидные ответы Telegram (кнопку нажали дважды и т.п.)
+            if any(m in text for m in ("message is not modified", "message can't be edited", "message to edit not found")):
+                log.debug("Игнорируем ответ Telegram: %s", exception)
+                return True
         log.exception("Необработанное исключение: %s", exception)
         return True
 
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    # Держим polling живым: если он неожиданно остановится — перезапускаем.
+    while not _shutting_down:
+        try:
+            await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+            break
+        except Exception as e:
+            log.exception("Polling упал, перезапуск через 5 секунд: %s", e)
+            await asyncio.sleep(5)
 
 
 if __name__ == "__main__":

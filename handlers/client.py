@@ -26,6 +26,7 @@ from keyboards.client import (
 )
 from keyboards.admin import admin_main_menu
 from middlewares.admin_filter import IsNotAdminFilter
+from utils import safe_edit, safe_edit_markup
 
 router = Router()
 log = logging.getLogger(__name__)
@@ -78,10 +79,9 @@ SERVICES = [
 
 
 async def _edit_or_answer(message: Message, text: str, reply_markup=None):
-    try:
-        await message.edit_text(text, reply_markup=reply_markup)
-    except Exception:
-        await message.answer(text, reply_markup=reply_markup)
+    if await safe_edit(message, text, reply_markup=reply_markup):
+        return
+    await message.answer(text, reply_markup=reply_markup)
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ async def cb_client_help(callback: CallbackQuery):
     if is_admin(callback.from_user.id):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         "✦ Записаться — создать новую запись на маникюр\n"
         "✦ Мои записи — ваши текущие записи\n"
         "✦ Подробнее о салоне — описание услуг, препаратов и примеров\n"
@@ -195,7 +195,7 @@ async def cb_client_about(callback: CallbackQuery):
         "✦ Запись возможна только на следующий день и далее.\n"
         "✦ Заблокированные даты и время не доступны для записи."
     )
-    await callback.message.edit_text(about_text, reply_markup=back_to_menu_keyboard())
+    await safe_edit(callback.message, about_text, reply_markup=back_to_menu_keyboard())
     await callback.answer()
 
 
@@ -229,7 +229,7 @@ async def cb_client_book(callback: CallbackQuery, state: FSMContext):
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
-    await callback.message.edit_text(service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -265,7 +265,7 @@ async def cb_choose_service(callback: CallbackQuery, state: FSMContext):
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать дизайн."
     )
-    await callback.message.edit_text(design_text, reply_markup=designs_keyboard())
+    await safe_edit(callback.message, design_text, reply_markup=designs_keyboard())
     await callback.answer()
 
 
@@ -288,7 +288,7 @@ async def cb_choose_design(callback: CallbackQuery, state: FSMContext):
     days = generate_week_days(0, schedule, blocked, busy)
 
     time_text = _days_message(days)
-    await callback.message.edit_text(time_text, reply_markup=days_keyboard(days, 0, has_prev=False, has_next=True))
+    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, 0, has_prev=False, has_next=True))
     await callback.answer()
 
 
@@ -310,7 +310,7 @@ async def cb_back_to_services(callback: CallbackQuery, state: FSMContext):
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
-    await callback.message.edit_text(service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -336,7 +336,7 @@ async def cb_choose_week(callback: CallbackQuery, state: FSMContext):
     has_prev = offset > 0
 
     time_text = _days_message(days)
-    await callback.message.edit_text(time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
+    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
     await callback.answer()
 
 
@@ -397,7 +397,7 @@ async def cb_choose_day(callback: CallbackQuery, state: FSMContext):
         "Пожалуйста, выберите свободную дату и время из списка ниже:\n\n"
         "-------------------------\n"
     )
-    await callback.message.edit_text(time_text, reply_markup=times_keyboard(date_str, day_slots))
+    await safe_edit(callback.message, time_text, reply_markup=times_keyboard(date_str, day_slots))
     await callback.answer()
 
 
@@ -447,7 +447,7 @@ async def cb_choose_time(callback: CallbackQuery, state: FSMContext):
         "КОНТАКТЫ И ВРЕМЯ\n"
         f"✦ Дата и время: {label}\n"
     )
-    await callback.message.edit_text(confirm_text, reply_markup=order_confirm_keyboard())
+    await safe_edit(callback.message, confirm_text, reply_markup=order_confirm_keyboard())
     await callback.answer()
 
 
@@ -465,7 +465,7 @@ async def cb_back_to_days(callback: CallbackQuery, state: FSMContext):
     has_prev = offset > 0
 
     time_text = _days_message(days)
-    await callback.message.edit_text(time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
+    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
     await callback.answer()
 
 
@@ -602,7 +602,7 @@ async def cb_confirm_details(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.set_state(OrderCreation.entering_name)
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         "====== ВАШИ ДАННЫЕ ======\n\n"
         "ВВЕДИТЕ ИМЯ\n"
         "Напишите, пожалуйста, как к вам обращаться:\n\n"
@@ -637,7 +637,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         schedule = await get_master_schedule()
         days = generate_week_days(data.get("week_offset", 0), schedule, blocked, busy)
         time_text = _days_message(days)
-        await callback.message.edit_text(time_text, reply_markup=days_keyboard(days, data.get("week_offset", 0), has_prev=data.get("week_offset", 0) > 0, has_next=True))
+        await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, data.get("week_offset", 0), has_prev=data.get("week_offset", 0) > 0, has_next=True))
         return
 
     order_id = await add_order(
@@ -675,7 +675,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
     await state.clear()
 
     label = format_slot_label(data["appointment_date"], data["appointment_time"])
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         f"✓ Запись оформлена! Заказ #{order_id}\n\n"
         f"Мы свяжемся с вами для подтверждения.",
         reply_markup=back_to_menu_keyboard(),
@@ -683,10 +683,6 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Заказ оформлен!")
 
     try:
-        from aiogram import Bot
-        from aiogram.client.default import DefaultBotProperties
-        from aiogram.enums import ParseMode
-        bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         admin_text = (
             f"✦ Новый заказ #{order_id}\n"
             f"Клиент: {callback.from_user.first_name} (@{callback.from_user.username})\n"
@@ -698,21 +694,23 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         if data.get("client_comment"):
             admin_text += f"✦ Пожелание: {data['client_comment']}\n"
         for admin_id in (ADMIN_IDS or [1643723198]):
-            if data.get("photo_file_id"):
-                await bot.send_photo(
-                    admin_id,
-                    photo=data["photo_file_id"],
-                    caption=admin_text,
-                )
-            else:
-                await bot.send_message(admin_id, admin_text)
+            try:
+                if data.get("photo_file_id"):
+                    await callback.bot.send_photo(
+                        admin_id,
+                        photo=data["photo_file_id"],
+                        caption=admin_text,
+                    )
+                else:
+                    await callback.bot.send_message(admin_id, admin_text)
 
-            if data.get("client_comment"):
-                await bot.send_message(
-                    admin_id,
-                    f"✦ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
-                )
-        await bot.session.close()
+                if data.get("client_comment"):
+                    await callback.bot.send_message(
+                        admin_id,
+                        f"✦ Пожелание клиента по заказу #{order_id}:\n{data['client_comment']}",
+                    )
+            except Exception as e:
+                log.warning("Не удалось уведомить админа %s: %s", admin_id, e)
     except Exception as e:
         log.exception("Не удалось уведомить админа о новом заказе: %s", e)
 
@@ -723,7 +721,7 @@ async def cb_cancel(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.clear()
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         "Главное меню:",
         reply_markup=client_main_menu(),
     )
@@ -748,7 +746,7 @@ async def cb_change(callback: CallbackQuery, state: FSMContext):
         "-------------------------\n"
         "Нажмите на кнопку ниже, чтобы выбрать услугу."
     )
-    await callback.message.edit_text(service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -765,13 +763,13 @@ async def cb_client_my_orders(callback: CallbackQuery):
     orders = await get_orders(limit=10)
     user_orders = [o for o in orders if o["user_id"] == callback.from_user.id]
     if not user_orders:
-        await callback.message.edit_text(
+        await safe_edit(callback.message, 
             "У вас пока нет записей.",
             reply_markup=back_to_menu_keyboard(),
         )
         await callback.answer()
         return
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         "Ваши записи:",
         reply_markup=my_orders_keyboard(user_orders),
     )
@@ -801,7 +799,7 @@ async def cb_client_order_detail(callback: CallbackQuery):
     if order.get("client_comment"):
         text += f"✦ Пожелание: {order['client_comment']}\n"
     can_cancel = order["status"] == "new"
-    await callback.message.edit_text(text, reply_markup=order_detail_keyboard(order_id, can_cancel=can_cancel))
+    await safe_edit(callback.message, text, reply_markup=order_detail_keyboard(order_id, can_cancel=can_cancel))
     await callback.answer()
 
 
@@ -812,7 +810,7 @@ async def cb_client_back_to_menu(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.clear()
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         "Главное меню:",
         reply_markup=client_main_menu(),
     )
@@ -863,7 +861,7 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
             log.exception("Не удалось уведомить админа %s об отмене заказа: %s", admin_id, e)
 
     await state.clear()
-    await callback.message.edit_text(
+    await safe_edit(callback.message, 
         f"✕ Заказ #{order_id} отменён.\n\n"
         f"Вы можете создать новую запись в любое время.",
         reply_markup=back_to_menu_keyboard(),
@@ -893,17 +891,15 @@ async def msg_client_chat(message: Message, state: FSMContext):
             message_text=message.text,
         )
         try:
-            from aiogram import Bot
-            from aiogram.client.default import DefaultBotProperties
-            from aiogram.enums import ParseMode
-            bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
             for admin_id in (ADMIN_IDS or [1643723198]):
-                await bot.send_message(
-                    admin_id,
-                    f"✦ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
-                    f"Заказ #{target_order['id']}:\n{message.text}",
-                )
-            await bot.session.close()
+                try:
+                    await message.bot.send_message(
+                        admin_id,
+                        f"✦ Сообщение от клиента @{message.from_user.username or message.from_user.id}\n"
+                        f"Заказ #{target_order['id']}:\n{message.text}",
+                    )
+                except Exception as e:
+                    log.warning("Не удалось переслать сообщение админу %s: %s", admin_id, e)
         except Exception as e:
             log.exception("Не удалось переслать сообщение админу: %s", e)
     else:
