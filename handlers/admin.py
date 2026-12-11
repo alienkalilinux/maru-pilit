@@ -104,7 +104,7 @@ async def cb_admin_schedule(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await callback.message.edit_text(
-        "▦ Расписание и блокировки:",
+        "✦ Расписание и блокировки:",
         reply_markup=admin_schedule_menu(),
     )
     await callback.answer()
@@ -127,7 +127,7 @@ async def cb_admin_orders(callback: CallbackQuery, state: FSMContext):
     orders = await get_orders(limit=PAGE_SIZE, offset=0)
     await state.update_data(admin_orders_page=1)
     await callback.message.edit_text(
-        f"▤ Все заказы (страница 1/{total_pages}, всего {total}):",
+        f"✦ Все заказы (страница 1/{total_pages}, всего {total}):",
         reply_markup=admin_orders_list_keyboard(orders, 1, total_pages),
     )
     await callback.answer()
@@ -145,7 +145,7 @@ async def cb_admin_orders_page(callback: CallbackQuery, state: FSMContext):
     orders = await get_orders(limit=PAGE_SIZE, offset=offset)
     await state.update_data(admin_orders_page=page)
     await callback.message.edit_text(
-        f"▤ Все заказы (страница {page}/{total_pages}, всего {total}):",
+        f"✦ Все заказы (страница {page}/{total_pages}, всего {total}):",
         reply_markup=admin_orders_list_keyboard(orders, page, total_pages),
     )
     await callback.answer()
@@ -171,21 +171,21 @@ async def cb_admin_order_detail(callback: CallbackQuery):
         f"Заказ #{order['id']}\n"
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
         f"Телефон: {order.get('client_phone') or '—'}\n"
-        f"✧ Услуга: {order['service']}\n"
-        f"▦ {order['appointment_date']} в {order['appointment_time']}\n"
-        f"◈ Цена: {order['price']} ₽\n"
+        f"✦ Услуга: {order['service']}\n"
+        f"✦ {order['appointment_date']} в {order['appointment_time']}\n"
+        f"✦ Цена: {order['price']} ₽\n"
         f"Статус: {status_ru}\n"
     )
     if order.get("client_comment"):
-        text += f"\n❝ Пожелание клиента: {order['client_comment']}"
+        text += f"\n✦ Пожелание клиента: {order['client_comment']}"
     if order.get("photo_file_id"):
-        text += f"\n◉ Прикреплено фото клиента"
+        text += f"\n✦ Прикреплено фото клиента"
 
     comments = await get_order_comments(order_id)
     if comments:
-        text += "\n\n✎ Комментарии админа:"
+        text += "\n\n✦ Комментарии админа:"
         for c in comments:
-            text += f"\n• {c['created_at'][:16]} — {c['comment']}"
+            text += f"\n✦ {c['created_at'][:16]} — {c['comment']}"
 
     blocked = await is_user_blocked(order["user_id"])
     await callback.message.edit_text(text, reply_markup=admin_order_detail_keyboard(order_id, is_blocked=blocked))
@@ -275,7 +275,7 @@ async def cb_admin_unblock_user_from_order(callback: CallbackQuery):
     try:
         await callback.bot.send_message(
             order["user_id"],
-            "◇ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+            "✦ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
         )
     except Exception as e:
         log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
@@ -293,14 +293,14 @@ async def cb_admin_blocked_users(callback: CallbackQuery):
         return
     users = await get_blocked_users()
     if not users:
-        text = "⊗ Заблокированные пользователи\n\nСписок пуст."
+        text = "✦ Заблокированные пользователи\n\nСписок пуст."
     else:
         lines = []
         for u in users:
             name = f"@{u['username']}" if u.get("username") else (u.get("first_name") or "—")
-            lines.append(f"• {name} (ID {u['user_id']})")
+            lines.append(f"✦ {name} (ID {u['user_id']})")
         text = (
-            f"⊗ Заблокированные пользователи ({len(users)}):\n\n"
+            f"✦ Заблокированные пользователи ({len(users)}):\n\n"
             + "\n".join(lines)
             + "\n\nНажмите на пользователя, чтобы разблокировать."
         )
@@ -321,21 +321,21 @@ async def cb_admin_unblock_user_by_id(callback: CallbackQuery):
     try:
         await callback.bot.send_message(
             user_id,
-            "◇ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+            "✦ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
         )
     except Exception as e:
         log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
 
     users = await get_blocked_users()
     if not users:
-        text = "⊗ Заблокированные пользователи\n\nСписок пуст."
+        text = "✦ Заблокированные пользователи\n\nСписок пуст."
     else:
         lines = []
         for u in users:
             name = f"@{u['username']}" if u.get("username") else (u.get("first_name") or "—")
-            lines.append(f"• {name} (ID {u['user_id']})")
+            lines.append(f"✦ {name} (ID {u['user_id']})")
         text = (
-            f"⊗ Заблокированные пользователи ({len(users)}):\n\n"
+            f"✦ Заблокированные пользователи ({len(users)}):\n\n"
             + "\n".join(lines)
             + "\n\nНажмите на пользователя, чтобы разблокировать."
         )
@@ -417,8 +417,8 @@ async def cb_admin_chat(callback: CallbackQuery, state: FSMContext):
     client_name = order["first_name"] or "—" if order else "—"
 
     messages = await get_order_messages(order_id)
-    text = f"❝ Чат по заказу #{order_id}\n"
-    text += f"◉ Клиент: {client_name} (@{client_username})\n\n"
+    text = f"✦ Чат по заказу #{order_id}\n"
+    text += f"✦ Клиент: {client_name} (@{client_username})\n\n"
     for m in messages[-10:]:
         sender = "Клиент" if m["sender_type"] == "client" else "Админ"
         text += f"[{m['created_at'][:16]}] {sender}: {m['message_text']}\n"
@@ -450,7 +450,7 @@ async def msg_admin_reply(message: Message, state: FSMContext):
             bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
             await bot.send_message(
                 order["user_id"],
-                f"❝ Ответ от салона по заказу #{order_id}:\n{text}",
+                f"✦ Ответ от салона по заказу #{order_id}:\n{text}",
             )
             await bot.session.close()
         except Exception as e:
@@ -472,7 +472,7 @@ async def cb_admin_schedule_master(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     schedule = await get_master_schedule()
-    text = "◈ Рабочее время мастера:\n\n"
+    text = "✦ Рабочее время мастера:\n\n"
     dow_names = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
     for s in schedule:
         status = "✓ Работает" if s["is_working"] else "✕ Выходной"
@@ -488,10 +488,10 @@ async def cb_admin_settings(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     settings_text = (
-        "✧ НАСТРОЙКИ САЛОНА\n\n"
-        "▦ Расписание мастера — изменить рабочие часы по дням недели\n"
+        "✦ НАСТРОЙКИ САЛОНА\n\n"
+        "✦ Расписание мастера — изменить рабочие часы по дням недели\n"
         "✕ Заблокированные слоты — закрыть даты/время для записи\n\n"
-        "Используйте кнопку «▦ Расписание» в главном меню для изменений."
+        "Используйте кнопку «✦ Расписание» в главном меню для изменений."
     )
     await callback.message.edit_text(settings_text, reply_markup=admin_main_menu(
         f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
@@ -572,9 +572,9 @@ def _pending_summary(pending: list) -> list:
     for date_str in sorted(grouped):
         times = grouped[date_str]
         if not times:
-            lines.append(f"• {date_str} — весь день")
+            lines.append(f"✦ {date_str} — весь день")
         else:
-            lines.append(f"• {date_str} — {', '.join(sorted(times))}")
+            lines.append(f"✦ {date_str} — {', '.join(sorted(times))}")
     return lines
 
 
@@ -619,7 +619,7 @@ async def _render_day_selection(callback: CallbackQuery, state: FSMContext):
     if mode == "day":
         title = "✕ Заблокировать день целиком"
     else:
-        title = "◷ Заблокировать часы"
+        title = "✦ Заблокировать часы"
     text = f"{title}:\n\nВыберите день:"
     if not days:
         text += "\n\nНа этой неделе больше нет свободных дат для блокировки. Перейдите на другую неделю."
@@ -757,7 +757,7 @@ async def cb_admin_block_hour_day(callback: CallbackQuery, state: FSMContext):
         return
 
     await state.update_data(block_mode="hour", block_offset=offset)
-    text = f"⊘ Заблокировать время на {date_str}:\n\nВыберите время:"
+    text = f"✦ Заблокировать время на {date_str}:\n\nВыберите время:"
     if pending:
         text += f"\n\nВыбрано для блокировки: {len(pending)}"
     await callback.message.edit_text(
@@ -784,14 +784,14 @@ async def cb_admin_block_time_select(callback: CallbackQuery, state: FSMContext)
 
     # Вернуться к выбору времени (новый слот больше не показывается)
     day_slots = await _day_available_slots(date_str, pending)
-    text = f"⊘ Заблокировать время на {date_str}:\n\nВыберите время:"
+    text = f"✦ Заблокировать время на {date_str}:\n\nВыберите время:"
     if pending:
         text += f"\n\nВыбрано для блокировки: {len(pending)}"
     await callback.message.edit_text(
         text,
         reply_markup=admin_block_times_keyboard(date_str, day_slots, week_offset=offset, pending_count=len(pending)),
     )
-    await callback.answer(f"◷ {time_str} на {date_str} добавлен.")
+    await callback.answer(f"✦ {time_str} на {date_str} добавлен.")
 
 
 @router.callback_query(F.data == "admin:block_confirm")
@@ -839,13 +839,13 @@ async def cb_admin_blocked_list(callback: CallbackQuery):
     blocked = await get_blocked_slots()
     if not blocked:
         await callback.message.edit_text(
-            "⊘ Заблокированных дат нет.",
+            "✦ Заблокированных дат нет.",
             reply_markup=admin_block_menu(),
         )
     else:
         dates_count = len({b["appointment_date"] for b in blocked})
         await callback.message.edit_text(
-            f"▦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
+            f"✦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
             reply_markup=admin_blocked_dates_keyboard(blocked),
         )
     await callback.answer()
@@ -863,7 +863,7 @@ async def cb_admin_blocked_date(callback: CallbackQuery):
         await callback.answer("На эту дату блокировок нет", show_alert=True)
         return
     text = (
-        f"▦ {date_str}\n\n"
+        f"✦ {date_str}\n\n"
         f"Заблокированные часы: {', '.join(slots)}\n\n"
         f"Нажмите на час, чтобы разблокировать его, или разблокируйте весь день."
     )
@@ -889,13 +889,13 @@ async def cb_admin_unblock_day(callback: CallbackQuery):
     blocked = await get_blocked_slots()
     if not blocked:
         await callback.message.edit_text(
-            "⊘ Заблокированных дат нет.",
+            "✦ Заблокированных дат нет.",
             reply_markup=admin_block_menu(),
         )
     else:
         dates_count = len({b["appointment_date"] for b in blocked})
         await callback.message.edit_text(
-            f"▦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
+            f"✦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
             reply_markup=admin_blocked_dates_keyboard(blocked),
         )
 
@@ -914,17 +914,17 @@ async def cb_admin_unblock(callback: CallbackQuery):
         dates_count = len({b["appointment_date"] for b in blocked})
         if not blocked:
             await callback.message.edit_text(
-                "▦ Заблокированных дат нет.",
+                "✦ Заблокированных дат нет.",
                 reply_markup=admin_block_menu(),
             )
         else:
             await callback.message.edit_text(
-                f"▦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
+                f"✦ Заблокированные даты ({dates_count}):\n\nВыберите дату для просмотра и разблокировки:",
                 reply_markup=admin_blocked_dates_keyboard(blocked),
             )
     else:
         text = (
-            f"▦ {date_str}\n\n"
+            f"✦ {date_str}\n\n"
             f"Заблокированные часы: {', '.join(slots)}\n\n"
             f"Нажмите на час, чтобы разблокировать его, или разблокируйте весь день."
         )
@@ -956,7 +956,7 @@ async def cb_admin_delete_order(callback: CallbackQuery, state: FSMContext):
         f"Заказ #{order_id}\n"
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
         f"Услуга: {order['service']}\n"
-        f"▦ {order['appointment_date']} в {order['appointment_time']}\n\n"
+        f"✦ {order['appointment_date']} в {order['appointment_time']}\n\n"
         f"Введите причину отмены (будет отправлена клиенту):"
     )
     await callback.answer()
@@ -1013,7 +1013,7 @@ async def msg_admin_delete_reason(message: Message, state: FSMContext):
                 order["user_id"],
                 f"✕ Ваша запись #{order_id} отменена администратором.\n"
                 f"Услуга: {order['service']}\n"
-                f"▦ {order['appointment_date']} в {order['appointment_time']}\n"
+                f"✦ {order['appointment_date']} в {order['appointment_time']}\n"
                 f"Причина: {reason}",
             )
         except Exception as e:
