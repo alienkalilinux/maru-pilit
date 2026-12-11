@@ -112,9 +112,16 @@ git push -u origin main
 
 1. **Self-ping внутри сервиса** (`server.py`) — сам процесс каждые 4 минуты
    запрашивает свой публичный `/health`. Пока сервис запущен, он не заснёт.
-2. **Внешний пинг GitHub Actions** (`.github/workflows/keepalive.yml`) —
-   каждые 5 минут GitHub дёргает `https://nail-salon-bot-hg9q.onrender.com/health`.
-   Это поднимает сервис, даже если он уже успел заснуть.
+2. **Внешний пинг GitHub Actions** — файл-заготовка лежит в
+   `deploy/keepalive.workflow.yml`. Каждые 5 минут GitHub дёргает
+   `https://nail-salon-bot-hg9q.onrender.com/health`. Это поднимает сервис,
+   даже если он уже успел заснуть.
+
+   > Чтобы включить, создайте в GitHub файл
+   > `.github/workflows/keepalive.yml` с содержимым
+   > `deploy/keepalive.workflow.yml` (через веб-интерфейс GitHub:
+   > **Add file → Create new file**). Обычный токен без scope `workflow`
+   > не может запушить эту папку — это ограничение GitHub, а не ошибка.
 
 Дополнительно:
 - безобидные ответы Telegram («message is not modified», «chat not found»)
