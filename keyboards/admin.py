@@ -214,6 +214,16 @@ def admin_delete_confirm_keyboard(order_id: int) -> InlineKeyboardMarkup:
     )
 
 
+def admin_visit_confirm_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    """Кнопки подтверждения, что клиент пришёл на запись."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✓ Запись прошла", callback_data=f"admin:visit_done:{order_id}")],
+            [InlineKeyboardButton(text="✕ Клиент не пришёл", callback_data=f"admin:visit_missed:{order_id}")],
+        ]
+    )
+
+
 def admin_block_confirm_keyboard(blocked_list: list) -> InlineKeyboardMarkup:
     """Клавиатура подтверждения блокировки списка слотов."""
     buttons = [

@@ -1,9 +1,9 @@
 import aiosqlite
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 
-from config import DB_PATH, DEFAULT_MASTER_SCHEDULE
+from config import DB_PATH, DEFAULT_MASTER_SCHEDULE, service_occupied_hours
 
 
 async def init_db() -> None:
@@ -78,6 +78,30 @@ async def init_db() -> None:
                 message_text TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (order_id) REFERENCES orders(id)
+            )
+            """
+        )
+        await db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS order_followups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                stage TEXT NOT NULL,          -- confirm | week_check | month_reminder
+                due_at TEXT NOT NULL,         -- локальное время 'YYYY-MM-DD HH:MM:SS'
+                status TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | done | skipped
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(order_id, stage)
+            )
+            """
+        )
+        await db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS nail_feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',  -- pending | answered
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
@@ -232,6 +256,8 @@ async def cancel_order(order_id: int, user_id: int) -> bool:
             return False
         await db.execute("DELETE FROM order_comments WHERE order_id = ?", (order_id,))
         await db.execute("DELETE FROM order_messages WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM order_followups WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM nail_feedback WHERE order_id = ?", (order_id,))
         await db.execute("DELETE FROM orders WHERE id = ? AND user_id = ?", (order_id, user_id))
         await db.commit()
         return True
@@ -288,6 +314,8 @@ async def delete_order_by_id(order_id: int) -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("DELETE FROM order_comments WHERE order_id = ?", (order_id,))
         await db.execute("DELETE FROM order_messages WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM order_followups WHERE order_id = ?", (order_id,))
+        await db.execute("DELETE FROM nail_feedback WHERE order_id = ?", (order_id,))
         await db.execute("DELETE FROM orders WHERE id = ?", (order_id,))
         await db.commit()
 
@@ -506,18 +534,164 @@ async def block_whole_day(appointment_date: str, reason: Optional[str] = None) -
 
 
 async def get_busy_slots() -> List[Dict[str, Any]]:
-    """Возвращает все занятые слоты из заказов (не отменённые)."""
+    """Занятые часы из заказов (не отменённых).
+
+    Запись блокирует не только своё время начала, но и все часы, пока
+    длится процедура, плюс час перерыва после неё.
+    """
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = sqlite3.Row
         cur = await db.execute(
             """
-            SELECT appointment_date, appointment_time
+            SELECT appointment_date, appointment_time, service
             FROM orders
             WHERE status != 'cancelled'
             """
         )
         rows = await cur.fetchall()
+
+    busy: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            start = datetime.strptime(
+                f"{row['appointment_date']} {row['appointment_time']}",
+                "%Y-%m-%d %H:%M",
+            )
+        except (ValueError, TypeError):
+            continue
+        occupied = service_occupied_hours(row["service"] or "")
+        for i in range(occupied):
+            slot = start + timedelta(hours=i)
+            # Запись не тянется на следующий день
+            if slot.date() != start.date():
+                break
+            busy.append({
+                "appointment_date": slot.strftime("%Y-%m-%d"),
+                "appointment_time": slot.strftime("%H:%M"),
+            })
+    return busy
+
+
+# ------------------------------------------------------------------
+# Напоминания после записи (подтверждение визита, состояние ногтей, обновление)
+# ------------------------------------------------------------------
+
+def _fmt_dt(value: datetime) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def add_followup(order_id: int, stage: str, due_at: datetime) -> None:
+    """Создаёт отложенное действие для заказа (повторный вызов обновляет время)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """
+            INSERT INTO order_followups (order_id, stage, due_at, status)
+            VALUES (?, ?, ?, 'pending')
+            ON CONFLICT(order_id, stage) DO UPDATE SET
+                due_at = excluded.due_at,
+                status = 'pending'
+            """,
+            (order_id, stage, _fmt_dt(due_at)),
+        )
+        await db.commit()
+
+
+async def get_due_followups(now: datetime) -> List[Dict[str, Any]]:
+    """Действия, которые уже пора выполнить."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM order_followups
+            WHERE status = 'pending' AND due_at <= ?
+            ORDER BY due_at
+            """,
+            (_fmt_dt(now),),
+        )
+        rows = await cur.fetchall()
         return [dict(r) for r in rows]
+
+
+async def get_followup(order_id: int, stage: str) -> Optional[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            "SELECT * FROM order_followups WHERE order_id = ? AND stage = ?",
+            (order_id, stage),
+        )
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def set_followup_status(order_id: int, stage: str, status: str) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE order_followups SET status = ? WHERE order_id = ? AND stage = ?",
+            (status, order_id, stage),
+        )
+        await db.commit()
+
+
+async def has_open_followups(order_id: int) -> bool:
+    """Есть ли у заказа ещё не выполненные отложенные действия."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            """
+            SELECT 1 FROM order_followups
+            WHERE order_id = ? AND status IN ('pending', 'sent')
+            LIMIT 1
+            """,
+            (order_id,),
+        )
+        return (await cur.fetchone()) is not None
+
+
+async def get_sent_confirm_older_than(cutoff: datetime) -> List[Dict[str, Any]]:
+    """Подтверждения визита, которые админ так и не нажал."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM order_followups
+            WHERE stage = 'confirm' AND status = 'sent' AND due_at <= ?
+            """,
+            (_fmt_dt(cutoff),),
+        )
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+
+async def add_nail_feedback(order_id: int, user_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT INTO nail_feedback (order_id, user_id) VALUES (?, ?)",
+            (order_id, user_id),
+        )
+        await db.commit()
+
+
+async def get_pending_nail_feedback(user_id: int) -> Optional[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM nail_feedback
+            WHERE user_id = ? AND status = 'pending'
+            ORDER BY id DESC LIMIT 1
+            """,
+            (user_id,),
+        )
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def mark_nail_feedback_answered(feedback_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE nail_feedback SET status = 'answered' WHERE id = ?",
+            (feedback_id,),
+        )
+        await db.commit()
 
 
 # --- Синхронные обёртки (если понадобятся вне async контекста) ---

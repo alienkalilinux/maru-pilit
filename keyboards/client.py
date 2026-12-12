@@ -1,6 +1,8 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from datetime import datetime, timedelta
 
+from config import LAST_BOOKING_HOUR
+
 WEEKDAYS_RU_SHORT = {0: "Пн", 1: "Вт", 2: "Ср", 3: "Чт", 4: "Пт", 5: "Сб", 6: "Вс"}
 WEEKDAYS_RU_FULL = {0: "Понедельник", 1: "Вторник", 2: "Среда", 3: "Четверг", 4: "Пятница", 5: "Суббота", 6: "Воскресенье"}
 MONTHS_RU_SHORT = {1: "янв", 2: "фев", 3: "мар", 4: "апр", 5: "мая", 6: "июн", 7: "июл", 8: "авг", 9: "сен", 10: "окт", 11: "ноя", 12: "дек"}
@@ -18,7 +20,7 @@ def client_main_menu() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="✦ Записаться", callback_data="client:book")],
             [InlineKeyboardButton(text="✦ Мои записи", callback_data="client:my_orders")],
-            [InlineKeyboardButton(text="✦ Подробнее о салоне", callback_data="client:about")],
+            [InlineKeyboardButton(text="✦ Обо мне", callback_data="client:about")],
             [InlineKeyboardButton(text="✦ Помощь", callback_data="client:help")],
         ]
     )
@@ -45,15 +47,31 @@ def designs_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def slot_is_free(day_str: str, hour: int, blocked_set: set, busy_set: set,
+                 occupied_hours: int = 1) -> bool:
+    """Свободен ли час начала, если процедура займёт occupied_hours часов.
+
+    Запись блокирует своё время и все часы процедуры вместе с перерывом,
+    поэтому проверяем весь диапазон.
+    """
+    for i in range(max(1, occupied_hours)):
+        key = (day_str, f"{hour + i:02d}:00")
+        if key in blocked_set or key in busy_set:
+            return False
+    return True
+
+
 def generate_week_days(
     week_offset: int = 0,
     master_schedule: list | None = None,
     blocked_slots: list | None = None,
     busy_slots: list | None = None,
+    occupied_hours: int = 1,
 ) -> list:
     """
     Генерирует дни недели (Пн–Вс) с доступными слотами.
     Учитывает расписание мастера, заблокированные слоты и уже занятые заказы.
+    occupied_hours — сколько часов занимает выбранная услуга вместе с перерывом.
     """
     if master_schedule is None:
         master_schedule = []
@@ -88,16 +106,17 @@ def generate_week_days(
         day_slots = []
         if day_schedule and day_schedule.get("is_working", 1):
             start_h = day_schedule["start_hour"]
-            end_h = day_schedule["end_hour"]
+            end_h = min(day_schedule["end_hour"], LAST_BOOKING_HOUR + 1)
             for hour in range(start_h, end_h):
                 t = f"{hour:02d}:00"
                 dt = datetime(day.year, day.month, day.day, hour, 0)
                 # Не показываем прошедшее время
                 if dt <= datetime.now():
                     continue
-                # Пропускаем заблокированные и занятые
-                key = (day.strftime("%Y-%m-%d"), t)
-                if key in blocked_set or key in busy_set:
+                # Пропускаем заблокированные и занятые часы — с учётом
+                # полной длительности процедуры и перерыва после неё.
+                if not slot_is_free(day.strftime("%Y-%m-%d"), hour, blocked_set,
+                                    busy_set, occupied_hours):
                     continue
                 day_slots.append(t)
 

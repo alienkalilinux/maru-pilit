@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from config import ORDER_CLEANUP_GRACE_MINUTES, TIMEZONE
-from database import get_all_orders, delete_order_by_id
+from database import get_all_orders, delete_order_by_id, has_open_followups
 from services.google_sheets import gs_service
 
 log = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ def _appointment_datetime(order: dict) -> Optional[datetime]:
 
 
 def _now() -> datetime:
-    """Текущее локальное время салона (часовой пояс задаётся в config)."""
+    """Текущее локальное время мастера (часовой пояс задаётся в config)."""
     return datetime.now()
 
 
@@ -51,6 +51,10 @@ async def cleanup_past_orders() -> int:
             continue
         # Удаляем, когда запись уже закончилась (начало + запас)
         if now >= dt + grace:
+            # Но не раньше, чем отработают напоминания (подтверждение визита,
+            # вопрос через неделю, напоминание через три недели).
+            if await has_open_followups(order["id"]):
+                continue
             expired.append((order, dt))
 
     if not expired:

@@ -16,8 +16,10 @@ from database import (
     get_blocked_slots, add_blocked_slot, remove_blocked_slot, block_whole_day,
     get_busy_slots, cancel_order,
     block_user, unblock_user, is_user_blocked, get_blocked_user, get_blocked_users,
+    set_followup_status,
 )
 from services.google_sheets import gs_service
+from services.followups import schedule_after_visit
 from keyboards.admin import (
     admin_main_menu, admin_orders_list_keyboard,
     admin_order_detail_keyboard, admin_status_keyboard,
@@ -78,7 +80,7 @@ async def cmd_admin(message: Message):
     await upsert_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
     sheets_url = f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
     await message.answer(
-        "✦ Админ-панель салона маникюра",
+        "✦ Админ-панель мастера",
         reply_markup=admin_main_menu(sheets_url),
     )
 
@@ -91,7 +93,7 @@ async def cb_admin_back(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     sheets_url = f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
     await safe_edit(callback.message, 
-        "✦ Админ-панель салона маникюра",
+        "✦ Админ-панель мастера",
         reply_markup=admin_main_menu(sheets_url),
     )
     await callback.answer()
@@ -244,9 +246,9 @@ async def cb_admin_block_user(callback: CallbackQuery):
     try:
         await callback.bot.send_message(
             order["user_id"],
-            "✕ Ваш аккаунт заблокирован администратором.\n"
-            "Вы больше не можете создавать новые записи.\n"
-            "Если это ошибка — свяжитесь с салоном.",
+            "✕ Твой аккаунт заблокирован администратором.\n"
+            "Ты больше не можешь создавать новые записи.\n"
+            "Если это ошибка — напиши мастеру.",
         )
     except Exception as e:
         log.exception("Не удалось уведомить клиента о блокировке: %s", e)
@@ -274,7 +276,7 @@ async def cb_admin_unblock_user_from_order(callback: CallbackQuery):
     try:
         await callback.bot.send_message(
             order["user_id"],
-            "✦ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+            "✦ Твой аккаунт разблокирован. Ты снова можешь создавать записи.",
         )
     except Exception as e:
         log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
@@ -320,7 +322,7 @@ async def cb_admin_unblock_user_by_id(callback: CallbackQuery):
     try:
         await callback.bot.send_message(
             user_id,
-            "✦ Ваш аккаунт разблокирован. Вы снова можете создавать записи.",
+            "✦ Твой аккаунт разблокирован. Ты снова можешь создавать записи.",
         )
     except Exception as e:
         log.exception("Не удалось уведомить клиента о разблокировке: %s", e)
@@ -361,6 +363,49 @@ async def cb_admin_set_status(callback: CallbackQuery):
         reply_markup=admin_order_detail_keyboard(order_id, is_blocked=blocked)
     )
     await callback.answer(f"Статус изменён на {_status_ru(new_status)}")
+
+
+# ------------------------------------------------------------------
+# Подтверждение визита (кнопки под напоминанием после процедуры)
+# ------------------------------------------------------------------
+
+@router.callback_query(F.data.startswith("admin:visit_done:"))
+async def cb_admin_visit_done(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    order_id = int(callback.data.split(":")[2])
+    order = await get_order(order_id)
+    if not order:
+        await callback.answer("Заказ не найден", show_alert=True)
+        return
+
+    await set_followup_status(order_id, "confirm", "done")
+    await schedule_after_visit(order_id, order["appointment_date"], order["appointment_time"])
+    if order["status"] != "cancelled":
+        await update_order_status(order_id, "done")
+
+    await safe_edit(
+        callback.message,
+        (callback.message.text or "") + "\n\n✓ Визит подтверждён",
+        reply_markup=None,
+    )
+    await callback.answer("Визит подтверждён ✓")
+
+
+@router.callback_query(F.data.startswith("admin:visit_missed:"))
+async def cb_admin_visit_missed(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    order_id = int(callback.data.split(":")[2])
+    await set_followup_status(order_id, "confirm", "skipped")
+    await safe_edit(
+        callback.message,
+        (callback.message.text or "") + "\n\n✕ Клиент не пришёл",
+        reply_markup=None,
+    )
+    await callback.answer("Отмечено: клиент не пришёл")
 
 
 # ------------------------------------------------------------------
@@ -448,7 +493,7 @@ async def msg_admin_reply(message: Message, state: FSMContext):
         try:
             await message.bot.send_message(
                 order["user_id"],
-                f"✦ Ответ от салона по заказу #{order_id}:\n{text}",
+                f"✦ Ответ мастера по заказу #{order_id}:\n{text}",
             )
         except Exception as e:
             log.exception("Не удалось отправить ответ клиенту: %s", e)
@@ -485,7 +530,7 @@ async def cb_admin_settings(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     settings_text = (
-        "✦ НАСТРОЙКИ САЛОНА\n\n"
+        "✦ НАСТРОЙКИ МАСТЕРА\n\n"
         "✦ Расписание мастера — изменить рабочие часы по дням недели\n"
         "✕ Заблокированные слоты — закрыть даты/время для записи\n\n"
         "Используйте кнопку «✦ Расписание» в главном меню для изменений."
@@ -812,7 +857,7 @@ async def cb_admin_block_confirm(callback: CallbackQuery, state: FSMContext):
     await state.update_data(pending_blocks=[], block_mode=None, block_offset=0)
 
     lines = _pending_summary(pending)
-    summary = "✓ Вы заблокировали следующие даты:\n\n" + "\n".join(lines)
+    summary = "✓ Заблокированы даты:\n\n" + "\n".join(lines)
     sheets_url = f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
 
     # Отдельное сообщение с итогом
@@ -1008,7 +1053,7 @@ async def msg_admin_delete_reason(message: Message, state: FSMContext):
         try:
             await message.bot.send_message(
                 order["user_id"],
-                f"✕ Ваша запись #{order_id} отменена администратором.\n"
+                f"✕ Твоя запись #{order_id} отменена администратором.\n"
                 f"Услуга: {order['service']}\n"
                 f"✦ {order['appointment_date']} в {order['appointment_time']}\n"
                 f"Причина: {reason}",

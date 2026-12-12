@@ -20,6 +20,7 @@ from services.google_sheets import gs_service
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
 from services.recovery import restore_orders_from_sheet, restore_blocked_users_from_sheet
 from services.cleanup import cleanup_past_orders
+from services.followups import followups_loop, rebuild_followups
 from middlewares.admin_filter import AdminCallbackGuardMiddleware, AdminMessageGuardMiddleware
 from handlers.client import router as client_router
 from handlers.admin import router as admin_router
@@ -97,8 +98,17 @@ async def on_startup(bot: Bot) -> None:
         except Exception as e:
             log.exception("Не удалось восстановить заблокированных пользователей: %s", e)
 
+    # Восстанавливаем напоминания по уже существующим записям
+    try:
+        await rebuild_followups()
+    except Exception as e:
+        log.exception("Не удалось восстановить напоминания: %s", e)
+
     # Запускаем фоновую автоочистку прошедших записей
     asyncio.create_task(cleanup_loop())
+
+    # Напоминания: подтверждение визита, состояние ногтей, обновление маникюра
+    asyncio.create_task(followups_loop(bot))
 
     # Загружаем и логируем текущие блокировки и расписание из БД (подтверждаем, что данные persistent)
     blocked = await get_blocked_slots()
