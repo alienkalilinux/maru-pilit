@@ -35,13 +35,19 @@ async def init_db() -> None:
                 client_comment TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 google_sheets_row INTEGER,
-                photo_file_id TEXT
+                photo_file_id TEXT,
+                is_promo INTEGER DEFAULT 0
             )
             """
         )
         # Добавляем колонку photo_file_id, если таблица уже существовала без неё
         try:
             await db.execute("ALTER TABLE orders ADD COLUMN photo_file_id TEXT")
+        except Exception:
+            pass  # колонка уже существует
+        # Признак заказа по акции
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN is_promo INTEGER DEFAULT 0")
         except Exception:
             pass  # колонка уже существует
         await db.execute(
@@ -228,17 +234,18 @@ async def add_order(
     price: int,
     client_comment: Optional[str] = None,
     photo_file_id: Optional[str] = None,
+    is_promo: int = 0,
 ) -> int:
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
             """
             INSERT INTO orders
                 (user_id, username, first_name, service, appointment_date,
-                 appointment_time, price, client_comment, photo_file_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 appointment_time, price, client_comment, photo_file_id, is_promo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (user_id, username, first_name, service, appointment_date,
-             appointment_time, price, client_comment, photo_file_id),
+             appointment_time, price, client_comment, photo_file_id, is_promo),
         )
         await db.commit()
         return cur.lastrowid

@@ -48,6 +48,7 @@ async def restore_orders_from_sheet() -> int:
             appointment_time=r["time"],
             price=int(r.get("price") or 0),
             client_comment=r.get("comment") or None,
+            is_promo=1 if r.get("promo") else 0,
         )
         await set_google_sheets_row(order_id, r["row"])
         restored += 1

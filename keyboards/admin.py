@@ -135,7 +135,8 @@ def admin_orders_list_keyboard(orders: list, page: int, total_pages: int) -> Inl
     buttons = []
     for o in orders:
         status_emoji = {"new": "✦", "confirmed": "✓", "cancelled": "✕", "done": "✓"}.get(o["status"], "✦")
-        label = f"{status_emoji} #{o['id']} — {o['first_name']} {o['appointment_date']}"
+        promo = "🎁 " if o.get("is_promo") else ""
+        label = f"{status_emoji} {promo}#{o['id']} — {o['first_name']} {o['appointment_date']}"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"admin:order:{o['id']}")])
     nav = []
     if page > 1:

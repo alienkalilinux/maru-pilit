@@ -177,6 +177,8 @@ async def cb_admin_order_detail(callback: CallbackQuery):
         f"✦ Цена: {order['price']} ₽\n"
         f"Статус: {status_ru}\n"
     )
+    if order.get("is_promo"):
+        text = "🎁 ЗАКАЗ ПО АКЦИИ «МАНИКЮР-СЮРПРИЗ»\n\n" + text
     if order.get("client_comment"):
         text += f"\n✦ Пожелание клиента: {order['client_comment']}"
     if order.get("photo_file_id"):

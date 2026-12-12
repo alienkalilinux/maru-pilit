@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # E: Дизайн (✓ или ✕)
 # F: Описание дизайна (или -)
 # G: Комментарий к записи
+# H: Акция (🎁 Акция — если заказ по акции)
 SHEET_HEADERS = [
     "Дата записи",
     "Юзернейм",
@@ -35,6 +36,7 @@ SHEET_HEADERS = [
     "Дизайн",
     "Описание дизайна",
     "Комментарий к записи",
+    "Акция",
 ]
 
 
@@ -81,9 +83,17 @@ class GoogleSheetsService:
             return False
 
     def _ensure_headers(self) -> None:
-        """Шапку не создаём автоматически — пользователь кастомизирует таблицу сам."""
+        """Шапку не создаём автоматически — пользователь кастомизирует таблицу сам.
+
+        Но если столбца «Акция» нет, аккуратно подписываем его в H1.
+        """
         try:
-            self.worksheet.get_all_values()
+            values = self.worksheet.get_all_values()
+            if not values:
+                return
+            header = values[0]
+            if len(header) < 8 or not str(header[7]).strip():
+                self.worksheet.update_cell(1, 8, "Акция")
         except Exception:
             pass
 
@@ -91,7 +101,7 @@ class GoogleSheetsService:
         """
         Добавляет строку заказа в таблицу, начиная со второй строки.
         order_data ключи: appointment_date_time, username, price, service,
-        design_has_emoji, design_description, client_comment
+        design_has_emoji, design_description, client_comment, promo
         """
         if not self._initialized:
             return None
@@ -104,6 +114,7 @@ class GoogleSheetsService:
                 order_data.get("design_has_emoji", ""),
                 order_data.get("design_description", "-"),
                 order_data.get("client_comment", "") or "",
+                order_data.get("promo", "") or "",
             ]
             # Ищем последнюю непустую строку по всем столбцам, чтобы не затирать данные
             all_values = self.worksheet.get_all_values()
@@ -113,7 +124,7 @@ class GoogleSheetsService:
                     last_row = i
             target_row = last_row + 1
 
-            self.worksheet.update(f"A{target_row}:G{target_row}", [row], value_input_option="RAW")
+            self.worksheet.update(f"A{target_row}:H{target_row}", [row], value_input_option="RAW")
             return target_row
         except Exception as e:
             logger.exception("Не удалось записать заказ в Google Sheets: %s", e)
@@ -147,6 +158,7 @@ class GoogleSheetsService:
                 "—",
                 "-",
                 order.get("client_comment") or "",
+                "🎁 Акция" if order.get("is_promo") else "",
             ]
 
         deleted = 0
@@ -252,6 +264,7 @@ class GoogleSheetsService:
                 "design": cell(4),
                 "design_desc": cell(5),
                 "comment": cell(6),
+                "promo": cell(7),
                 "row": i,
             })
         return orders

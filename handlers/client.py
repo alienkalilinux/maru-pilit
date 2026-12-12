@@ -22,7 +22,7 @@ from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
     generate_week_days, days_keyboard, times_keyboard, slot_is_free,
     order_confirm_keyboard, my_orders_keyboard, order_detail_keyboard,
-    cancel_keyboard, back_to_menu_keyboard,
+    cancel_keyboard, back_to_menu_keyboard, promo_keyboard,
     format_slot_label,
     WEEKDAYS_RU_FULL, MONTHS_RU,
 )
@@ -48,6 +48,35 @@ def _days_message(days: list) -> str:
         "===== ДАТА И ВРЕМЯ =====\n\n"
         "На этой неделе свободных дат нет.\n\n"
         "Перейди на следующую неделю кнопкой ниже.\n"
+    )
+
+
+def _promo_note(data: dict) -> str:
+    """Строка-пометка для экрана проверки данных, если заказ по акции."""
+    if data.get("is_promo"):
+        return "🎁 АКЦИЯ «МАНИКЮР-СЮРПРИЗ»\n\n"
+    return ""
+
+
+def _comment_prompt(data: dict) -> str:
+    """Текст шага комментария. Для акции просим 3 нежелательных детали."""
+    if data.get("is_promo"):
+        return (
+            "===== ТВОИ ДАННЫЕ =====\n\n"
+            "Остался последний шаг перед сюрпризом 🎁\n\n"
+            "КОММЕНТАРИЙ\n"
+            "Напиши 3 вещи, которые точно не хочешь видеть на ногтях\n"
+            "(например: «без страз», «не красный», «без геометрии»).\n\n"
+            "-------------------------\n"
+        )
+    return (
+        "===== ТВОИ ДАННЫЕ =====\n\n"
+        "Давай добавим пару штрихов.\n\n"
+        "КОММЕНТАРИЙ\n"
+        "Есть ли у тебя особые пожелания к маникюру?\n"
+        "Можешь прикрепить референс в виде ссылки на Pinterest или просто фото.\n"
+        "(Если нет, просто напиши «Нет» или «-»)\n\n"
+        "-------------------------\n"
     )
 
 
@@ -78,6 +107,34 @@ SERVICES = [
     {"id": 4, "name": "Наращивание", "price": 2500},
     {"id": 5, "name": "Снятие покрытия", "price": 500},
 ]
+
+# Акция «Маникюр-сюрприз»: услуга и цена зависят от наращивания.
+PROMO_SURPRISE = {
+    "extension": {
+        "name": "Маникюр-сюрприз (с наращиванием)",
+        "price": 2500,
+    },
+    "natural": {
+        "name": "Маникюр-сюрприз (без наращивания)",
+        "price": 2000,
+    },
+}
+
+PROMO_TEXT = (
+    "===== АКЦИИ =====\n\n"
+    "🎁 МАНИКЮР-СЮРПРИЗ\n"
+    "Доверься моему вкусу в дизайне!\n\n"
+    "Как это работает:\n"
+    "✦ Длину и форму ты выбираешь сама.\n"
+    "✦ Пишешь 3 вещи, которые точно не хочешь видеть на ногтях "
+    "(например: «без страз», «не красный», «без геометрии»).\n"
+    "✦ Остальное — дизайн, цвет, декор — я придумываю сама под твой стиль.\n\n"
+    "Стоимость:\n"
+    "✦ С наращиванием — 2.500₽\n"
+    "✦ Без наращивания — 2.000₽\n\n"
+    "---\n\n"
+    "Готова к сюрпризу? Жми кнопку ниже 👇"
+)
 
 
 async def _edit_or_answer(message: Message, text: str, reply_markup=None):
@@ -130,8 +187,9 @@ async def cmd_help(message: Message):
         return
     await message.answer(
         "✦ Записаться — создать новую запись на маникюр\n"
+        "🎁 Акции — маникюр-сюрприз по специальной цене\n"
         "✦ Мои записи — твои текущие записи\n"
-        "✦ Обо мне — описание услуг, препаратов и примеров\n"
+        "✦ Обо мне — обо мне и моём подходе к маникюру\n"
         "✦ Помощь — эта справка",
         reply_markup=client_main_menu(),
     )
@@ -144,8 +202,9 @@ async def cb_client_help(callback: CallbackQuery):
         return
     await safe_edit(callback.message, 
         "✦ Записаться — создать новую запись на маникюр\n"
+        "🎁 Акции — маникюр-сюрприз по специальной цене\n"
         "✦ Мои записи — твои текущие записи\n"
-        "✦ Обо мне — описание услуг, препаратов и примеров\n"
+        "✦ Обо мне — обо мне и моём подходе к маникюру\n"
         "✦ Помощь — эта справка",
         reply_markup=client_main_menu(),
     )
@@ -164,41 +223,73 @@ async def cb_client_about(callback: CallbackQuery):
 
     about_text = (
         "===== ОБО МНЕ =====\n\n"
-        "Привет, я МАРУСЯ 💅 Принимаю у себя дома и делаю маникюр с вниманием к каждой детали.\n\n"
-        "-------------------------\n\n"
-        "УСЛУГИ:\n"
-        "✦ Маникюр без покрытия — 1.000₽ (1 час)\n"
-        "  Обрезание кутикулы, подпиливание формы, при желании использование лечебного лака для ногтей, масло для кутикулы.\n\n"
-        "✦ Маникюр коротких ногтей — 1.500₽ (2 часа)\n"
-        "  Обработка кутикулы, опил формы, покрытие ногтей, масло для кутикулы.\n\n"
-        "✦ Коррекция наращивания — 2.000₽ (3 часа)\n"
-        "  Для тех, кто пришёл с нарощенными ногтями. Снятие покрытия, обработка кутикулы, укрепление гелем, покрытие лаком, опил формы, масло для кутикулы.\n\n"
-        "✦ Наращивание — 2.500₽ (3 часа)\n"
-        "  Снятие покрытия если есть, наращивание ногтей любой длины и формы, укрепление гелем, покрытие лаком, масло для кутикулы.\n\n"
-        "✦ Снятие покрытия — 500₽ (1 час)\n"
-        "  Снятие покрытия до голых ногтей.\n\n"
-        "-------------------------\n\n"
-        "ДИЗАЙН:\n"
-        "✦ Однотон — в один тон любой цвет.\n"
-        "✦ Простой дизайн — кошачий глаз, втирка, френч, полька дот, стразы.\n"
-        "✦ Сложный дизайн — ручной рисунок, комбинация простых дизайнов, 3д.\n\n"
-        "-------------------------\n\n"
-        "ПРЕПАРАТЫ И АЛЛЕРГЕНЫ:\n"
-        "✦ Обезжириватель (изопропиловый спирт) — если есть аллергия на антисептики, может быть реакция на этот компонент.\n"
-        "✦ Масло для ногтей — может содержать отдушки, которые вызывают аллергию у чувствительных людей.\n\n"
-        "-------------------------\n\n"
-        "РАСПИСАНИЕ:\n"
-        "✦ Пн – Пт: по договорённости\n"
-        "✦ Сб – Вс: 11:00 — 20:00\n\n"
-        "-------------------------\n\n"
-        "АНАЛИЗ МАНИКЮРА (за доплату):\n"
-        "За доплату 500₽ подберу подходящий тип маникюра и дизайна под твою форму ногтей, состояние кожи и предпочтения.\n\n"
-        "-------------------------\n\n"
-        "ВАЖНО ЗНАТЬ:\n"
-        "✦ Запись возможна только на следующий день и далее.\n"
-        "✦ Заблокированные даты и время недоступны для записи."
+        "привет, я МАРУСЯ 💅\n\n"
+        "и это мой маленький мир красивых ноготочков🤍\n\n"
+        "делаю маникюр больше 2 лет, прошла более пяти курсов от топовых мастеров "
+        "и конгресс BeautyDay - чтобы ты получала не «ну норм», а «ВАУ, какие красивые»✨\n\n"
+        "больше всего люблю красивые квадраты и дизайны, которые дополняют твой образ "
+        "и стиль. не просто ногти, а деталь, которая делает лук целым🎀\n\n"
+        "принимаю дома - уютно, тепло, с фильмами, конфетками и приятными разговорами. "
+        "приходи не только за маникюром, но и отдохнуть душой 🤍\n\n"
+        "буду рада видеть тебя 🫶\n"
+        "твоя МАРУ!!"
     )
     await safe_edit(callback.message, about_text, reply_markup=back_to_menu_keyboard())
+    await callback.answer()
+
+
+# ---------------------------------------------------------------------------
+# Клиент: акции
+# ---------------------------------------------------------------------------
+
+@router.callback_query(F.data == "client:promo")
+async def cb_client_promo(callback: CallbackQuery):
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    await safe_edit(callback.message, PROMO_TEXT, reply_markup=promo_keyboard())
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("promo:surprise:"))
+async def cb_promo_surprise(callback: CallbackQuery, state: FSMContext):
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    if await is_user_blocked(callback.from_user.id):
+        await callback.answer(
+            "✕ Твой аккаунт заблокирован. Создание записей недоступно.",
+            show_alert=True,
+        )
+        return
+
+    promo_type = callback.data.split(":")[2]
+    promo = PROMO_SURPRISE.get(promo_type)
+    if not promo:
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+
+    await state.clear()
+    await state.update_data(
+        service_id=None,
+        service_name=promo["name"],
+        service_price=promo["price"],
+        design_name="Сюрприз от мастера",
+        design_price=0,
+        is_promo=1,
+        week_offset=0,
+        photo_file_id=None,
+    )
+    await state.set_state(OrderCreation.choosing_day)
+
+    schedule = await get_master_schedule()
+    blocked = await get_blocked_slots()
+    busy = await get_busy_slots()
+    occupied = service_occupied_hours(promo["name"])
+    days = generate_week_days(0, schedule, blocked, busy, occupied_hours=occupied)
+
+    time_text = _days_message(days)
+    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, 0, has_prev=False, has_next=True))
     await callback.answer()
 
 
@@ -254,6 +345,7 @@ async def cb_choose_service(callback: CallbackQuery, state: FSMContext):
         service_price=service["price"],
         design_name="Без дизайна",
         design_price=0,
+        is_promo=0,
         week_offset=0,
         photo_file_id=None,
     )
@@ -454,6 +546,7 @@ async def cb_choose_time(callback: CallbackQuery, state: FSMContext):
     confirm_text = (
         "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
         "Пожалуйста, внимательно посмотри, всё ли верно:\n\n"
+        f"{_promo_note(data)}"
         "ДЕТАЛИ УСЛУГИ\n"
         f"✦ Услуга: {data['service_name']}\n"
         f"{design_line}\n\n"
@@ -525,15 +618,8 @@ async def msg_enter_phone_text(message: Message, state: FSMContext):
         return
     await state.update_data(client_phone=phone)
     await state.set_state(OrderCreation.entering_comment)
-    comment_text = (
-        "===== ТВОИ ДАННЫЕ =====\n\n"
-        "Давай добавим пару штрихов.\n\n"
-        "КОММЕНТАРИЙ\n"
-        "Есть ли у тебя особые пожелания к маникюру?\n"
-        "Можешь прикрепить референс в виде ссылки на Pinterest или просто фото.\n"
-        "(Если нет, просто напиши «Нет» или «-»)\n\n"
-        "-------------------------\n"
-    )
+    data = await state.get_data()
+    comment_text = _comment_prompt(data)
     await _edit_or_answer(message, comment_text, reply_markup=cancel_keyboard())
 
 
@@ -551,18 +637,11 @@ async def msg_enter_comment_photo(message: Message, state: FSMContext):
     data = await state.get_data()
     total_price = data["service_price"] + data["design_price"]
     label = format_slot_label(data["appointment_date"], data["appointment_time"])
-    comment_text = (
-        "===== ТВОИ ДАННЫЕ =====\n\n"
-        "Давай добавим пару штрихов.\n\n"
-        "КОММЕНТАРИЙ\n"
-        "Есть ли у тебя особые пожелания к маникюру?\n"
-        "Можешь прикрепить референс в виде ссылки на Pinterest или просто фото.\n"
-        "(Если нет, просто напиши «Нет» или «-»)\n\n"
-        "-------------------------\n"
-    )
+    comment_text = _comment_prompt(data)
     summary = (
         "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
         "Пожалуйста, внимательно проверь информацию:\n\n"
+        f"{_promo_note(data)}"
         "ДЕТАЛИ УСЛУГИ\n"
         f"✦ Услуга: {data['service_name']}\n"
         f"✦ Дизайн: {data['design_name']}\n\n"
@@ -594,6 +673,7 @@ async def msg_enter_comment_text(message: Message, state: FSMContext):
     summary = (
         "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
         "Пожалуйста, внимательно проверь информацию:\n\n"
+        f"{_promo_note(data)}"
         "ДЕТАЛИ УСЛУГИ\n"
         f"✦ Услуга: {data['service_name']}\n"
         f"✦ Дизайн: {data['design_name']}\n\n"
@@ -669,6 +749,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         price=total_price,
         client_comment=data.get("client_comment"),
         photo_file_id=data.get("photo_file_id"),
+        is_promo=data.get("is_promo", 0),
     )
 
     await upsert_user(callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
@@ -695,6 +776,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
             "design_has_emoji": design_emoji,
             "design_description": design_desc,
             "client_comment": data.get("client_comment") or "",
+            "promo": "🎁 Акция" if data.get("is_promo") else "",
         })
         if gs_row:
             await set_google_sheets_row(order_id, gs_row)
@@ -718,6 +800,8 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
             f"✦ {total_price} ₽\n"
             f"✦ Телефон: {data.get('client_phone') or '—'}\n"
         )
+        if data.get("is_promo"):
+            admin_text = f"🎁 АКЦИЯ «МАНИКЮР-СЮРПРИЗ»\n" + admin_text
         if data.get("client_comment"):
             admin_text += f"✦ Пожелание: {data['client_comment']}\n"
         for admin_id in (ADMIN_IDS or [1643723198]):
@@ -823,6 +907,8 @@ async def cb_client_order_detail(callback: CallbackQuery):
         f"✦ {order['price']} ₽\n"
         f"Статус: {status_ru}\n"
     )
+    if order.get("is_promo"):
+        text = "🎁 АКЦИЯ «МАНИКЮР-СЮРПРИЗ»\n\n" + text
     if order.get("client_comment"):
         text += f"✦ Пожелание: {order['client_comment']}\n"
     can_cancel = order["status"] == "new"

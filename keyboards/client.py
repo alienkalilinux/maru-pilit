@@ -19,6 +19,7 @@ def client_main_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="✦ Записаться", callback_data="client:book")],
+            [InlineKeyboardButton(text="🎁 Акции", callback_data="client:promo")],
             [InlineKeyboardButton(text="✦ Мои записи", callback_data="client:my_orders")],
             [InlineKeyboardButton(text="✦ Обо мне", callback_data="client:about")],
             [InlineKeyboardButton(text="✦ Помощь", callback_data="client:help")],
@@ -43,6 +44,17 @@ def designs_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="Сложный дизайн — + 1 000 ₽", callback_data="order:design:Сложный дизайн:1000")],
             [InlineKeyboardButton(text="✕ Без дизайна", callback_data="order:design:Без дизайна:0")],
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
+        ]
+    )
+
+
+def promo_keyboard() -> InlineKeyboardMarkup:
+    """Кнопки акции «Маникюр-сюрприз»: с наращиванием и без."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✦ С наращиванием — 2.500₽", callback_data="promo:surprise:extension")],
+            [InlineKeyboardButton(text="✦ Без наращивания — 2.000₽", callback_data="promo:surprise:natural")],
+            [InlineKeyboardButton(text="← Назад в главное меню", callback_data="client:back_to_menu")],
         ]
     )
 
@@ -201,7 +213,8 @@ def cancel_keyboard() -> InlineKeyboardMarkup:
 def my_orders_keyboard(orders: list) -> InlineKeyboardMarkup:
     buttons = []
     for o in orders:
-        label = f"Заказ #{o['id']} — {o['appointment_date']} {o['appointment_time']}"
+        promo = "🎁 " if o.get("is_promo") else ""
+        label = f"{promo}Заказ #{o['id']} — {o['appointment_date']} {o['appointment_time']}"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"client:order:{o['id']}")])
     buttons.append([InlineKeyboardButton(text="← Назад в меню", callback_data="client:back_to_menu")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
