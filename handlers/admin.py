@@ -16,7 +16,7 @@ from database import (
     get_blocked_slots, add_blocked_slot, remove_blocked_slot, block_whole_day,
     get_busy_slots, cancel_order,
     block_user, unblock_user, is_user_blocked, get_blocked_user, get_blocked_users,
-    set_followup_status,
+    set_followup_status, get_followup,
 )
 from services.google_sheets import gs_service
 from services.followups import schedule_after_visit
@@ -380,6 +380,11 @@ async def cb_admin_visit_done(callback: CallbackQuery):
         await callback.answer("Заказ не найден", show_alert=True)
         return
 
+    followup = await get_followup(order_id, "confirm")
+    if followup and followup["status"] == "done":
+        await callback.answer("Визит уже подтверждён ✓")
+        return
+
     await set_followup_status(order_id, "confirm", "done")
     await schedule_after_visit(order_id, order["appointment_date"], order["appointment_time"])
     if order["status"] != "cancelled":
@@ -399,6 +404,10 @@ async def cb_admin_visit_missed(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     order_id = int(callback.data.split(":")[2])
+    followup = await get_followup(order_id, "confirm")
+    if followup and followup["status"] == "done":
+        await callback.answer("Визит уже подтверждён ✓")
+        return
     await set_followup_status(order_id, "confirm", "skipped")
     await safe_edit(
         callback.message,
