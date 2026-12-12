@@ -3,7 +3,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 
-from config import DB_PATH, DEFAULT_MASTER_SCHEDULE, service_occupied_hours
+from config import DB_PATH, DEFAULT_MASTER_SCHEDULE, service_occupied_hours, LAST_BOOKING_HOUR
 
 
 async def init_db() -> None:
@@ -521,7 +521,9 @@ async def block_whole_day(appointment_date: str, reason: Optional[str] = None) -
         row = await cur.fetchone()
         start_h = row["start_hour"] if row else 10
         end_h = row["end_hour"] if row else 20
-        for hour in range(start_h, end_h):
+        # end_h — последний доступный час начала записи (включительно),
+        # поэтому блокируем и его, иначе 20:00 остаётся свободным.
+        for hour in range(start_h, min(end_h, LAST_BOOKING_HOUR) + 1):
             t = f"{hour:02d}:00"
             await db.execute(
                 """
