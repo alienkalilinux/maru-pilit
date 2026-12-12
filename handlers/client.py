@@ -379,7 +379,7 @@ async def cb_choose_day(callback: CallbackQuery, state: FSMContext):
     day_slots = []
     if day_schedule and day_schedule.get("is_working", 1):
         start_h = day_schedule["start_hour"]
-        end_h = min(day_schedule["end_hour"], LAST_BOOKING_HOUR + 1)
+        end_h = min(day_schedule["end_hour"], LAST_BOOKING_HOUR) + 1
         blocked_set = {(b["appointment_date"], b["appointment_time"]) for b in blocked}
         busy_set = {(b["appointment_date"], b["appointment_time"]) for b in busy}
         for hour in range(start_h, end_h):

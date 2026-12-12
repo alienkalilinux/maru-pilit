@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
-from config import is_admin, GOOGLE_SHEETS_ID
+from config import is_admin, GOOGLE_SHEETS_ID, LAST_BOOKING_HOUR
 from database import (
     get_orders, get_orders_count, get_order, update_order_status,
     add_order_comment, get_order_comments, add_order_message,
@@ -634,7 +634,7 @@ def _fully_blocked_dates(days: list, schedule: list, blocked: list, pending: lis
         sched = schedule_by_dow.get(dow)
         if not sched or not sched.get("is_working", 1):
             continue
-        sched_times = {f"{h:02d}:00" for h in range(sched["start_hour"], sched["end_hour"])}
+        sched_times = {f"{h:02d}:00" for h in range(sched["start_hour"], min(sched["end_hour"], LAST_BOOKING_HOUR) + 1)}
         if not sched_times:
             continue
         pending_full = any(p[0] == date_str and p[1] is None for p in pending)
@@ -693,7 +693,7 @@ async def _day_available_slots(date_str: str, pending: list | None = None) -> li
             blocked_set.add((p[0], p[1]))
     slots = []
     if day_schedule and day_schedule.get("is_working", 1):
-        for hour in range(day_schedule["start_hour"], day_schedule["end_hour"]):
+        for hour in range(day_schedule["start_hour"], min(day_schedule["end_hour"], LAST_BOOKING_HOUR) + 1):
             t = f"{hour:02d}:00"
             dt = datetime(day_dt.year, day_dt.month, day_dt.day, hour, 0)
             if dt <= datetime.now():

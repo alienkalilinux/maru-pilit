@@ -106,7 +106,7 @@ def generate_week_days(
         day_slots = []
         if day_schedule and day_schedule.get("is_working", 1):
             start_h = day_schedule["start_hour"]
-            end_h = min(day_schedule["end_hour"], LAST_BOOKING_HOUR + 1)
+            end_h = min(day_schedule["end_hour"], LAST_BOOKING_HOUR) + 1
             for hour in range(start_h, end_h):
                 t = f"{hour:02d}:00"
                 dt = datetime(day.year, day.month, day.day, hour, 0)
