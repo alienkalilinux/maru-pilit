@@ -2,14 +2,16 @@
 Синхронизация таблицы-расписания мастера с данными бота.
 
 В таблице 31 строка — по одной на будущий день (начиная с завтрашнего).
-Столбцы:
+Первая строка листа — шапка, её бот не трогает: данные пишутся начиная со
+второй строки. Столбцы:
   A — дата, например «13 Декабря Понедельник»;
   B — свободные часы, например «13:00, 15:00, 16:00»;
   C — часы, заблокированные админом, например «14:00, 17:00»;
   D — «✓», если день недоступен целиком (тогда B и C пустые, а строка красная).
 
 Когда день проходит, строки просто перезаписываются: таблица «съезжает»
-на строку вверх и внизу появляется новый день.
+на строку вверх и внизу появляется новый день. Строка-шапка при этом остаётся
+на месте.
 
 Заблокированные слоты дополнительно складываются в скрытую вкладку
 «blocked_slots», чтобы пережить перезапуск SQLite на бесплатном хостинге.
@@ -37,6 +39,7 @@ except Exception:  # pragma: no cover
 logger = logging.getLogger(__name__)
 
 DAYS_AHEAD = 31
+HEADER_ROWS = 1  # первая строка листа — шапка, её бот не трогает
 BLOCKED_TAB = "blocked_slots"
 RED = {"backgroundColor": {"red": 0.92, "green": 0.60, "blue": 0.60}}
 WHITE = {"backgroundColor": {"red": 1, "green": 1, "blue": 1}}
@@ -134,11 +137,17 @@ class ScheduleSheetService:
         if not self._initialized:
             return False
         try:
-            end_row = max(1, len(rows))
-            self.ws.update(f"A1:D{end_row}", rows, value_input_option="RAW")
+            first = HEADER_ROWS + 1
+            last = HEADER_ROWS + len(rows)
+            # На случай, если лист короче нужного числа строк — расширяем его,
+            # не задевая содержимое (шапку в том числе).
+            if self.ws.row_count < last:
+                self.ws.add_rows(last - self.ws.row_count)
 
-            formats = [{"range": f"A1:D{end_row}", "format": WHITE}]
-            for i, row in enumerate(rows, start=1):
+            self.ws.update(f"A{first}:D{last}", rows, value_input_option="RAW")
+
+            formats = [{"range": f"A{first}:D{last}", "format": WHITE}]
+            for i, row in enumerate(rows, start=first):
                 if row[3]:
                     formats.append({"range": f"A{i}:D{i}", "format": RED})
             self.ws.batch_format(formats)
