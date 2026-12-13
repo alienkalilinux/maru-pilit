@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
-from config import ORDER_CLEANUP_GRACE_MINUTES, TIMEZONE
+from config import ORDER_CLEANUP_GRACE_MINUTES, SERVICE_DURATIONS, TIMEZONE
 from database import (
     get_all_orders,
     delete_order_by_id,
@@ -55,7 +55,7 @@ async def cleanup_past_orders() -> int:
     archived = 0
     for order in orders:
         dt = _appointment_datetime(order)
-        if dt is None or now < dt + grace:
+        if dt is None:
             continue
 
         status = order.get("status")
@@ -71,6 +71,8 @@ async def cleanup_past_orders() -> int:
             continue
 
         if status == "cancelled":
+            if now < dt + grace:
+                continue
             if await has_open_followups(order["id"]):
                 continue
             label = format_slot_label(order["appointment_date"], order["appointment_time"])
@@ -84,6 +86,13 @@ async def cleanup_past_orders() -> int:
                 removed += 1
             except Exception as e:
                 log.exception("Не удалось удалить отменённый заказ #%s: %s", order.get("id"), e)
+            continue
+
+        # Активный заказ переносим в историю только после окончания процедуры,
+        # а не через час от её начала — иначе двух- и трёхчасовые услуги
+        # оказывались в «Завершённых» ещё во время визита.
+        duration = SERVICE_DURATIONS.get(order.get("service", ""), 1)
+        if now < dt + timedelta(hours=duration) + grace:
             continue
 
         # Визит состоялся — переносим заказ в историю, не дожидаясь напоминаний
