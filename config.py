@@ -17,7 +17,7 @@ except AttributeError:
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 
 # Ссылка на личный Telegram мастера (для раздела «Помощь»)
-MASTER_TG_URL = os.getenv("MASTER_TG_URL", "https://t.me/marupilit")
+MASTER_TG_URL = os.getenv("MASTER_TG_URL", "https://t.me/marusyavrntsv")
 
 # Префикс админского user_id. Админ — любой, чей Telegram ID начинается с "16".
 ADMIN_ID_PREFIX = os.getenv("ADMIN_ID_PREFIX", "16")
