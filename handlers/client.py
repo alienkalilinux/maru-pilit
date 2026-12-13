@@ -875,7 +875,7 @@ async def cb_client_my_orders(callback: CallbackQuery):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     orders = await get_orders(limit=10)
-    user_orders = [o for o in orders if o["user_id"] == callback.from_user.id]
+    user_orders = [o for o in orders if o["user_id"] == callback.from_user.id and o["status"] != "done"]
     if not user_orders:
         await safe_edit(callback.message, 
             "У тебя пока нет записей.",
@@ -1024,7 +1024,7 @@ async def msg_client_chat(message: Message, state: FSMContext):
         return
 
     orders = await get_orders(limit=5)
-    user_orders = [o for o in orders if o["user_id"] == message.from_user.id]
+    user_orders = [o for o in orders if o["user_id"] == message.from_user.id and o["status"] != "done"]
     target_order = user_orders[0] if user_orders else None
 
     if target_order:

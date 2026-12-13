@@ -10,6 +10,8 @@ from aiogram.types import Message, CallbackQuery
 from config import is_admin, GOOGLE_SHEETS_ID, LAST_BOOKING_HOUR
 from database import (
     get_orders, get_orders_count, get_order, update_order_status,
+    get_active_orders, get_active_orders_count,
+    get_completed_orders, get_completed_orders_count,
     add_order_comment, get_order_comments, add_order_message,
     get_order_messages, upsert_user,
     init_master_schedule, get_master_schedule, update_master_schedule,
@@ -20,6 +22,7 @@ from database import (
 )
 from services.google_sheets import gs_service
 from services.schedule_sheet import sync_schedule_sheet
+from services.history import sync_history_sheet
 from services.followups import schedule_after_visit, sync_followups_sheet
 from keyboards.admin import (
     admin_main_menu, admin_orders_list_keyboard,
@@ -191,9 +194,9 @@ async def cb_admin_orders(callback: CallbackQuery, state: FSMContext):
     if not is_admin(callback.from_user.id):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
-    total = await get_orders_count()
+    total = await get_active_orders_count()
     total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
-    orders = await get_orders(limit=PAGE_SIZE, offset=0)
+    orders = await get_active_orders(limit=PAGE_SIZE, offset=0)
     await state.update_data(admin_orders_page=1)
     await safe_edit(callback.message, 
         f"✦ Все заказы (страница 1/{total_pages}, всего {total}):",
@@ -208,14 +211,48 @@ async def cb_admin_orders_page(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     page = int(callback.data.split(":")[3])
-    total = await get_orders_count()
+    total = await get_active_orders_count()
     total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     offset = (page - 1) * PAGE_SIZE
-    orders = await get_orders(limit=PAGE_SIZE, offset=offset)
+    orders = await get_active_orders(limit=PAGE_SIZE, offset=offset)
     await state.update_data(admin_orders_page=page)
     await safe_edit(callback.message, 
         f"✦ Все заказы (страница {page}/{total_pages}, всего {total}):",
         reply_markup=admin_orders_list_keyboard(orders, page, total_pages),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin:orders_done")
+async def cb_admin_orders_done(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    total = await get_completed_orders_count()
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    orders = await get_completed_orders(limit=PAGE_SIZE, offset=0)
+    await safe_edit(callback.message,
+        f"✓ Завершённые заказы (страница 1/{total_pages}, всего {total}):\n"
+        f"История хранится 30 дней.",
+        reply_markup=admin_orders_list_keyboard(orders, 1, total_pages, mode="done"),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("admin:orders_done_page:"))
+async def cb_admin_orders_done_page(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    page = int(callback.data.split(":")[3])
+    total = await get_completed_orders_count()
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    offset = (page - 1) * PAGE_SIZE
+    orders = await get_completed_orders(limit=PAGE_SIZE, offset=offset)
+    await safe_edit(callback.message,
+        f"✓ Завершённые заказы (страница {page}/{total_pages}, всего {total}):\n"
+        f"История хранится 30 дней.",
+        reply_markup=admin_orders_list_keyboard(orders, page, total_pages, mode="done"),
     )
     await callback.answer()
 
@@ -236,6 +273,10 @@ async def cb_admin_order_detail(callback: CallbackQuery):
         return
 
     status_ru = _status_ru(order["status"])
+    week = await get_followup(order_id, "week_check")
+    month = await get_followup(order_id, "month_reminder")
+    week_sent = bool(week and week.get("status") in ("sent", "done"))
+    month_sent = bool(month and month.get("status") in ("sent", "done"))
     text = (
         f"Заказ #{order['id']}\n"
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
@@ -244,6 +285,8 @@ async def cb_admin_order_detail(callback: CallbackQuery):
         f"✦ {order['appointment_date']} в {order['appointment_time']}\n"
         f"✦ Цена: {order['price']} ₽\n"
         f"Статус: {status_ru}\n"
+        f"Напоминание через неделю: {'✓ отправлено' if week_sent else '✕ не отправлено'}\n"
+        f"Напоминание через 3 недели: {'✓ отправлено' if month_sent else '✕ не отправлено'}\n"
     )
     if order.get("is_promo"):
         text = "🎁 ЗАКАЗ ПО АКЦИИ «МАНИКЮР-СЮРПРИЗ»\n\n" + text
@@ -428,6 +471,7 @@ async def cb_admin_set_status(callback: CallbackQuery):
     order_id = int(order_id)
     await update_order_status(order_id, new_status)
     await sync_schedule_sheet()
+    await sync_history_sheet()
     order = await get_order(order_id)
     blocked = await is_user_blocked(order["user_id"]) if order else False
     await safe_edit_markup(callback.message, 
@@ -461,6 +505,7 @@ async def cb_admin_visit_done(callback: CallbackQuery):
     await schedule_after_visit(order_id, order["appointment_date"], order["appointment_time"])
     if order["status"] != "cancelled":
         await update_order_status(order_id, "done")
+        await sync_history_sheet()
 
     await safe_edit(
         callback.message,

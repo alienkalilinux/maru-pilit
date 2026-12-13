@@ -24,6 +24,7 @@ from services.schedule_sheet import (
 )
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
 from services.recovery import restore_orders_from_sheet, restore_blocked_users_from_sheet
+from services.history import restore_history_from_sheet
 from services.cleanup import cleanup_past_orders
 from services.followups import (
     followups_loop,
@@ -110,6 +111,11 @@ async def on_startup(bot: Bot) -> None:
             await restore_blocked_users_from_sheet()
         except Exception as e:
             log.exception("Не удалось восстановить заблокированных пользователей: %s", e)
+        # История завершённых заказов (последние 30 дней)
+        try:
+            await restore_history_from_sheet()
+        except Exception as e:
+            log.exception("Не удалось восстановить историю заказов: %s", e)
         # Состояние напоминаний (подтверждён визит, отправлена неделя/3 недели)
         try:
             await restore_followups_from_sheet()

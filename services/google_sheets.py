@@ -421,6 +421,95 @@ class GoogleSheetsService:
                 })
         return result
 
+    # История завершённых заказов (30 дней). Храним в скрытой вкладке, чтобы
+    # она переживала сброс SQLite и не засоряла основную таблицу записей.
+    HISTORY_TAB = "history"
+    HISTORY_HEADERS = [
+        "date", "time", "user_id", "username", "first_name",
+        "service", "price", "comment", "promo",
+    ]
+
+    def _get_history_worksheet(self):
+        try:
+            return self.spreadsheet.worksheet(self.HISTORY_TAB)
+        except Exception:
+            ws = self.spreadsheet.add_worksheet(
+                title=self.HISTORY_TAB, rows=3000, cols=len(self.HISTORY_HEADERS)
+            )
+            ws.append_row(self.HISTORY_HEADERS, value_input_option="RAW")
+            try:
+                self.spreadsheet.batch_update({"requests": [{
+                    "updateSheetProperties": {
+                        "properties": {"sheetId": ws.id, "hidden": True},
+                        "fields": "hidden",
+                    }
+                }]})
+            except Exception as e:
+                logger.warning("Не удалось скрыть вкладку %s: %s", self.HISTORY_TAB, e)
+            return ws
+
+    def sync_history(self, orders: list) -> None:
+        """Полностью перезаписывает лист истории завершённых заказов."""
+        if not self._initialized:
+            return
+        try:
+            ws = self._get_history_worksheet()
+            values = [self.HISTORY_HEADERS]
+            for o in orders:
+                values.append([
+                    o.get("appointment_date", ""),
+                    o.get("appointment_time", ""),
+                    o.get("user_id", 0),
+                    o.get("username") or "",
+                    o.get("first_name") or "",
+                    o.get("service", ""),
+                    o.get("price", 0),
+                    o.get("client_comment") or "",
+                    "🎁 Акция" if o.get("is_promo") else "",
+                ])
+            ws.clear()
+            ws.update(f"A1:I{len(values)}", values, value_input_option="RAW")
+        except Exception as e:
+            logger.exception("Не удалось сохранить историю заказов в таблицу: %s", e)
+
+    def load_history(self) -> list:
+        if not self._initialized:
+            return []
+        try:
+            values = self._get_history_worksheet().get_all_values()
+        except Exception as e:
+            logger.exception("Не удалось прочитать историю заказов из таблицы: %s", e)
+            return []
+        result = []
+        for row in values[1:]:
+            if len(row) < 7:
+                continue
+            date_s = (row[0] or "").strip()
+            time_s = (row[1] or "").strip()
+            service = (row[5] or "").strip()
+            if not (date_s and time_s and service):
+                continue
+            try:
+                user_id = int(str(row[2]).strip() or 0)
+            except ValueError:
+                user_id = 0
+            try:
+                price = int(str(row[6]).strip() or 0)
+            except ValueError:
+                price = 0
+            result.append({
+                "date": date_s,
+                "time": time_s,
+                "user_id": user_id,
+                "username": (row[3] or "").strip() or None,
+                "first_name": (row[4] or "").strip() or None,
+                "service": service,
+                "price": price,
+                "comment": (row[7] or "").strip() or None if len(row) > 7 else None,
+                "promo": 1 if len(row) > 8 and (row[8] or "").strip() else 0,
+            })
+        return result
+
     def delete_order_row(self, date_time_label: str) -> bool:
         """
         Удаляет строку заказа из таблицы по метке даты-времени (столбец A).

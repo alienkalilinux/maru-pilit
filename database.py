@@ -235,17 +235,18 @@ async def add_order(
     client_comment: Optional[str] = None,
     photo_file_id: Optional[str] = None,
     is_promo: int = 0,
+    status: str = "new",
 ) -> int:
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
             """
             INSERT INTO orders
                 (user_id, username, first_name, service, appointment_date,
-                 appointment_time, price, client_comment, photo_file_id, is_promo)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 appointment_time, price, client_comment, photo_file_id, is_promo, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (user_id, username, first_name, service, appointment_date,
-             appointment_time, price, client_comment, photo_file_id, is_promo),
+             appointment_time, price, client_comment, photo_file_id, is_promo, status),
         )
         await db.commit()
         return cur.lastrowid
@@ -347,6 +348,73 @@ async def get_orders_count() -> int:
         cur = await db.execute("SELECT COUNT(*) FROM orders")
         row = await cur.fetchone()
         return row[0]
+
+
+# ------------------------------------------------------------------
+# Активные заказы и история завершённых
+# ------------------------------------------------------------------
+
+async def get_active_orders(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+    """Текущие заказы (всё, кроме ушедших в историю)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM orders
+            WHERE status != 'done'
+            ORDER BY appointment_date, appointment_time
+            LIMIT ? OFFSET ?
+            """,
+            (limit, offset),
+        )
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+
+async def get_active_orders_count() -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT COUNT(*) FROM orders WHERE status != 'done'")
+        row = await cur.fetchone()
+        return row[0]
+
+
+async def get_completed_orders(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+    """История: завершённые заказы, сначала свежие."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM orders
+            WHERE status = 'done'
+            ORDER BY appointment_date DESC, appointment_time DESC
+            LIMIT ? OFFSET ?
+            """,
+            (limit, offset),
+        )
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+
+async def get_completed_orders_count() -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT COUNT(*) FROM orders WHERE status = 'done'")
+        row = await cur.fetchone()
+        return row[0]
+
+
+async def get_all_completed_orders() -> List[Dict[str, Any]]:
+    """Все завершённые заказы (для сохранения истории в таблицу)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT * FROM orders
+            WHERE status = 'done'
+            ORDER BY appointment_date, appointment_time
+            """
+        )
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
 
 
 async def update_order_status(order_id: int, status: str) -> None:

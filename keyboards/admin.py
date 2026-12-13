@@ -155,20 +155,28 @@ def admin_blocked_date_detail_keyboard(date_str: str, slots: list) -> InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def admin_orders_list_keyboard(orders: list, page: int, total_pages: int) -> InlineKeyboardMarkup:
+def admin_orders_list_keyboard(orders: list, page: int, total_pages: int,
+                               mode: str = "active") -> InlineKeyboardMarkup:
     buttons = []
     for o in orders:
         status_emoji = {"new": "✦", "confirmed": "✓", "cancelled": "✕", "done": "✓"}.get(o["status"], "✦")
         promo = "🎁 " if o.get("is_promo") else ""
         label = f"{status_emoji} {promo}#{o['id']} — {o['first_name']} {o['appointment_date']}"
         buttons.append([InlineKeyboardButton(text=label, callback_data=f"admin:order:{o['id']}")])
+
+    prefix = "admin:orders_done_page" if mode == "done" else "admin:orders_page"
     nav = []
     if page > 1:
-        nav.append(InlineKeyboardButton(text="← Назад", callback_data=f"admin:orders_page:{page-1}"))
+        nav.append(InlineKeyboardButton(text="← Назад", callback_data=f"{prefix}:{page-1}"))
     if page < total_pages:
-        nav.append(InlineKeyboardButton(text="Вперёд →", callback_data=f"admin:orders_page:{page+1}"))
+        nav.append(InlineKeyboardButton(text="Вперёд →", callback_data=f"{prefix}:{page+1}"))
     if nav:
         buttons.append(nav)
+
+    if mode == "done":
+        buttons.append([InlineKeyboardButton(text="✦ Все заказы", callback_data="admin:orders")])
+    else:
+        buttons.append([InlineKeyboardButton(text="✓ Завершённые", callback_data="admin:orders_done")])
     buttons.append([InlineKeyboardButton(text="← Назад в меню", callback_data="admin:back")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
