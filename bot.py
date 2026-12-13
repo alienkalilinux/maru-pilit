@@ -184,7 +184,13 @@ async def main() -> None:
         if isinstance(exception, TelegramBadRequest):
             text = str(exception).lower()
             # Безобидные ответы Telegram (кнопку нажали дважды и т.п.)
-            if any(m in text for m in ("message is not modified", "message can't be edited", "message to edit not found")):
+            if any(m in text for m in (
+                "message is not modified",
+                "message can't be edited",
+                "message to edit not found",
+                "query is too old",
+                "query id is invalid",
+            )):
                 log.debug("Игнорируем ответ Telegram: %s", exception)
                 return True
         log.exception("Необработанное исключение: %s", exception)

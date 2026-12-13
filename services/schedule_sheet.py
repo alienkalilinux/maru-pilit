@@ -146,11 +146,38 @@ class ScheduleSheetService:
 
             self.ws.update(f"A{first}:D{last}", rows, value_input_option="RAW")
 
-            formats = [{"range": f"A{first}:D{last}", "format": WHITE}]
+            # Заливку применяем одним batch_update: сначала белый фон на все
+            # строки данных, затем красный на строки полностью закрытых дней.
+            sheet_id = self.ws.id
+            requests = [{
+                "repeatCell": {
+                    "range": {
+                        "sheetId": sheet_id,
+                        "startRowIndex": first - 1,
+                        "endRowIndex": last,
+                        "startColumnIndex": 0,
+                        "endColumnIndex": 4,
+                    },
+                    "cell": {"userEnteredFormat": WHITE},
+                    "fields": "userEnteredFormat.backgroundColor",
+                }
+            }]
             for i, row in enumerate(rows, start=first):
                 if row[3]:
-                    formats.append({"range": f"A{i}:D{i}", "format": RED})
-            self.ws.batch_format(formats)
+                    requests.append({
+                        "repeatCell": {
+                            "range": {
+                                "sheetId": sheet_id,
+                                "startRowIndex": i - 1,
+                                "endRowIndex": i,
+                                "startColumnIndex": 0,
+                                "endColumnIndex": 4,
+                            },
+                            "cell": {"userEnteredFormat": RED},
+                            "fields": "userEnteredFormat.backgroundColor",
+                        }
+                    })
+            self.spreadsheet.batch_update({"requests": requests})
             return True
         except Exception as e:
             logger.exception("Не удалось записать расписание в Google-таблицу: %s", e)
