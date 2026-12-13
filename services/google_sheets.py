@@ -347,6 +347,80 @@ class GoogleSheetsService:
             })
         return users
 
+    # Напоминания после визита храним в скрытой вкладке, чтобы они пережили
+    # сброс SQLite на бесплатном хостинге (иначе подтверждённый визит
+    # спрашивался бы заново при каждом перезапуске).
+    FOLLOWUPS_TAB = "followups"
+    FOLLOWUP_HEADERS = ["date", "time", "stage", "due_at", "status"]
+
+    def _get_followups_worksheet(self):
+        """Возвращает скрытый лист followups, создавая его при необходимости."""
+        try:
+            return self.spreadsheet.worksheet(self.FOLLOWUPS_TAB)
+        except Exception:
+            ws = self.spreadsheet.add_worksheet(
+                title=self.FOLLOWUPS_TAB, rows=3000, cols=len(self.FOLLOWUP_HEADERS)
+            )
+            ws.append_row(self.FOLLOWUP_HEADERS, value_input_option="RAW")
+            try:
+                self.spreadsheet.batch_update({"requests": [{
+                    "updateSheetProperties": {
+                        "properties": {"sheetId": ws.id, "hidden": True},
+                        "fields": "hidden",
+                    }
+                }]})
+            except Exception as e:
+                logger.warning("Не удалось скрыть вкладку %s: %s", self.FOLLOWUPS_TAB, e)
+            return ws
+
+    def sync_followups(self, rows: list) -> None:
+        """Полностью перезаписывает лист напоминаний."""
+        if not self._initialized:
+            return
+        try:
+            ws = self._get_followups_worksheet()
+            values = [self.FOLLOWUP_HEADERS]
+            for r in rows:
+                values.append([
+                    r.get("appointment_date", ""),
+                    r.get("appointment_time", ""),
+                    r.get("stage", ""),
+                    r.get("due_at", ""),
+                    r.get("status", ""),
+                ])
+            ws.clear()
+            ws.update(f"A1:E{len(values)}", values, value_input_option="RAW")
+        except Exception as e:
+            logger.exception("Не удалось сохранить напоминания в таблицу: %s", e)
+
+    def load_followups(self) -> list:
+        """Читает напоминания из скрытого листа."""
+        if not self._initialized:
+            return []
+        try:
+            values = self._get_followups_worksheet().get_all_values()
+        except Exception as e:
+            logger.exception("Не удалось прочитать напоминания из таблицы: %s", e)
+            return []
+        result = []
+        for row in values[1:]:
+            if len(row) < 5:
+                continue
+            date_s = (row[0] or "").strip()
+            time_s = (row[1] or "").strip()
+            stage = (row[2] or "").strip()
+            due_at = (row[3] or "").strip()
+            status = (row[4] or "").strip()
+            if date_s and time_s and stage and due_at:
+                result.append({
+                    "date": date_s,
+                    "time": time_s,
+                    "stage": stage,
+                    "due_at": due_at,
+                    "status": status or "pending",
+                })
+        return result
+
     def delete_order_row(self, date_time_label: str) -> bool:
         """
         Удаляет строку заказа из таблицы по метке даты-времени (столбец A).

@@ -22,13 +22,17 @@ from database import (
     get_all_orders,
     get_due_followups,
     get_followup,
+    get_followups_with_slots,
     get_order,
+    get_order_by_slot,
+    get_pending_nail_feedback,
     get_sent_confirm_older_than,
     is_user_blocked,
     set_followup_status,
 )
 from keyboards.admin import admin_visit_confirm_keyboard
 from keyboards.client import client_main_menu, format_slot_label
+from services.google_sheets import gs_service
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +48,61 @@ def _parse_slot(date_str: str, time_str: str) -> datetime | None:
         return None
 
 
+_last_synced_signature = None
+
+
+async def sync_followups_sheet() -> None:
+    """Складывает напоминания в скрытую вкладку таблицы (переживают сброс SQLite)."""
+    global _last_synced_signature
+    if not gs_service._initialized:
+        return
+    try:
+        rows = await get_followups_with_slots()
+        signature = tuple(
+            (r["appointment_date"], r["appointment_time"], r["stage"], r["due_at"], r["status"])
+            for r in rows
+        )
+        if signature == _last_synced_signature:
+            return
+        await asyncio.to_thread(gs_service.sync_followups, rows)
+        _last_synced_signature = signature
+    except Exception as e:
+        log.exception("Не удалось сохранить напоминания в таблицу: %s", e)
+
+
+async def restore_followups_from_sheet() -> int:
+    """Восстанавливает напоминания из скрытой вкладки после перезапуска."""
+    if not gs_service._initialized:
+        return 0
+    try:
+        rows = await asyncio.to_thread(gs_service.load_followups)
+    except Exception as e:
+        log.exception("Не удалось прочитать напоминания из таблицы: %s", e)
+        return 0
+
+    restored = 0
+    for r in rows:
+        order = await get_order_by_slot(r["date"], r["time"])
+        if not order:
+            continue
+        if await get_followup(order["id"], r["stage"]):
+            continue
+        try:
+            due = datetime.strptime(r["due_at"], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        await add_followup(order["id"], r["stage"], due, status=r["status"])
+        # Если недельный вопрос уже отправлен — восстанавливаем ожидание ответа,
+        # чтобы ответ клиента снова пересылался админам.
+        if r["stage"] == "week_check" and r["status"] == "sent":
+            if not await get_pending_nail_feedback(order["user_id"]):
+                await add_nail_feedback(order["id"], order["user_id"])
+        restored += 1
+    if restored:
+        log.info("Восстановлено напоминаний из таблицы: %d", restored)
+    return restored
+
+
 async def schedule_visit_followups(order_id: int, appointment_date: str,
                                    appointment_time: str, service: str) -> None:
     """Планирует подтверждение визита сразу после окончания процедуры."""
@@ -52,6 +111,7 @@ async def schedule_visit_followups(order_id: int, appointment_date: str,
         return
     duration = SERVICE_DURATIONS.get(service, 1)
     await add_followup(order_id, "confirm", start + timedelta(hours=duration))
+    await sync_followups_sheet()
 
 
 async def schedule_after_visit(order_id: int, appointment_date: str,
@@ -64,6 +124,7 @@ async def schedule_after_visit(order_id: int, appointment_date: str,
     base = max(start, datetime.now())
     await add_followup(order_id, "week_check", base + timedelta(days=7))
     await add_followup(order_id, "month_reminder", base + timedelta(days=21))
+    await sync_followups_sheet()
 
 
 async def rebuild_followups() -> None:
@@ -97,6 +158,7 @@ async def rebuild_followups() -> None:
         restored += 1
     if restored:
         log.info("Восстановлено напоминаний о визите: %d", restored)
+    await sync_followups_sheet()
 
 
 async def _send_to_admins(bot: Bot, text: str, reply_markup=None) -> None:
@@ -194,6 +256,7 @@ async def process_due_followups(bot: Bot) -> int:
                 await set_followup_status(followup["order_id"], stage, "skipped")
         except Exception as e:
             log.exception("Ошибка напоминания %s по заказу %s: %s", stage, followup["order_id"], e)
+    await sync_followups_sheet()
     return len(followups)
 
 

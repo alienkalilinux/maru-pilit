@@ -20,7 +20,7 @@ from database import (
 )
 from services.google_sheets import gs_service
 from services.schedule_sheet import sync_schedule_sheet
-from services.followups import schedule_after_visit
+from services.followups import schedule_after_visit, sync_followups_sheet
 from keyboards.admin import (
     admin_main_menu, admin_orders_list_keyboard,
     admin_order_detail_keyboard, admin_status_keyboard,
@@ -457,6 +457,7 @@ async def cb_admin_visit_done(callback: CallbackQuery):
         return
 
     await set_followup_status(order_id, "confirm", "done")
+    await sync_followups_sheet()
     await schedule_after_visit(order_id, order["appointment_date"], order["appointment_time"])
     if order["status"] != "cancelled":
         await update_order_status(order_id, "done")
@@ -480,6 +481,7 @@ async def cb_admin_visit_missed(callback: CallbackQuery):
         await callback.answer("Визит уже подтверждён ✓")
         return
     await set_followup_status(order_id, "confirm", "skipped")
+    await sync_followups_sheet()
     await safe_edit(
         callback.message,
         (callback.message.text or "") + "\n\n✕ Клиент не пришёл",

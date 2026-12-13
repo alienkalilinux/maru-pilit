@@ -25,7 +25,11 @@ from services.schedule_sheet import (
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
 from services.recovery import restore_orders_from_sheet, restore_blocked_users_from_sheet
 from services.cleanup import cleanup_past_orders
-from services.followups import followups_loop, rebuild_followups
+from services.followups import (
+    followups_loop,
+    rebuild_followups,
+    restore_followups_from_sheet,
+)
 from middlewares.admin_filter import AdminCallbackGuardMiddleware, AdminMessageGuardMiddleware
 from handlers.client import router as client_router
 from handlers.admin import router as admin_router
@@ -106,6 +110,11 @@ async def on_startup(bot: Bot) -> None:
             await restore_blocked_users_from_sheet()
         except Exception as e:
             log.exception("Не удалось восстановить заблокированных пользователей: %s", e)
+        # Состояние напоминаний (подтверждён визит, отправлена неделя/3 недели)
+        try:
+            await restore_followups_from_sheet()
+        except Exception as e:
+            log.exception("Не удалось восстановить напоминания из таблицы: %s", e)
 
     # Таблица-расписание мастера (31 день, свободные/заблокированные часы)
     if schedule_service.initialize():

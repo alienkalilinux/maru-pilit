@@ -589,20 +589,38 @@ def _fmt_dt(value: datetime) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S")
 
 
-async def add_followup(order_id: int, stage: str, due_at: datetime) -> None:
-    """Создаёт отложенное действие для заказа (повторный вызов обновляет время)."""
+async def add_followup(order_id: int, stage: str, due_at: datetime,
+                       status: str = "pending") -> None:
+    """Создаёт отложенное действие для заказа (повторный вызов обновляет время и статус)."""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
             """
             INSERT INTO order_followups (order_id, stage, due_at, status)
-            VALUES (?, ?, ?, 'pending')
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(order_id, stage) DO UPDATE SET
                 due_at = excluded.due_at,
-                status = 'pending'
+                status = excluded.status
             """,
-            (order_id, stage, _fmt_dt(due_at)),
+            (order_id, stage, _fmt_dt(due_at), status),
         )
         await db.commit()
+
+
+async def get_followups_with_slots() -> List[Dict[str, Any]]:
+    """Все напоминания вместе с датой/временем записи (для сохранения в таблицу)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = sqlite3.Row
+        cur = await db.execute(
+            """
+            SELECT f.order_id, f.stage, f.due_at, f.status,
+                   o.appointment_date, o.appointment_time
+            FROM order_followups f
+            JOIN orders o ON o.id = f.order_id
+            ORDER BY o.appointment_date, o.appointment_time, f.stage
+            """
+        )
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
 
 
 async def get_due_followups(now: datetime) -> List[Dict[str, Any]]:
