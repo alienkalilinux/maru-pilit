@@ -351,7 +351,7 @@ class GoogleSheetsService:
     # сброс SQLite на бесплатном хостинге (иначе подтверждённый визит
     # спрашивался бы заново при каждом перезапуске).
     FOLLOWUPS_TAB = "followups"
-    FOLLOWUP_HEADERS = ["date", "time", "stage", "due_at", "status"]
+    FOLLOWUP_HEADERS = ["date", "time", "stage", "due_at", "status", "user_id"]
 
     def _get_followups_worksheet(self):
         """Возвращает скрытый лист followups, создавая его при необходимости."""
@@ -387,9 +387,10 @@ class GoogleSheetsService:
                     r.get("stage", ""),
                     r.get("due_at", ""),
                     r.get("status", ""),
+                    r.get("user_id", 0),
                 ])
             ws.clear()
-            ws.update(f"A1:E{len(values)}", values, value_input_option="RAW")
+            ws.update(f"A1:F{len(values)}", values, value_input_option="RAW")
         except Exception as e:
             logger.exception("Не удалось сохранить напоминания в таблицу: %s", e)
 
@@ -411,6 +412,10 @@ class GoogleSheetsService:
             stage = (row[2] or "").strip()
             due_at = (row[3] or "").strip()
             status = (row[4] or "").strip()
+            try:
+                user_id = int(str(row[5]).strip() or 0) if len(row) > 5 else 0
+            except ValueError:
+                user_id = 0
             if date_s and time_s and stage and due_at:
                 result.append({
                     "date": date_s,
@@ -418,6 +423,7 @@ class GoogleSheetsService:
                     "stage": stage,
                     "due_at": due_at,
                     "status": status or "pending",
+                    "user_id": user_id,
                 })
         return result
 

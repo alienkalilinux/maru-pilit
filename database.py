@@ -423,6 +423,15 @@ async def update_order_status(order_id: int, status: str) -> None:
         await db.commit()
 
 
+async def set_order_user_id(order_id: int, user_id: int) -> None:
+    """Восстанавливает Telegram ID клиента (после сброса SQLite он теряется)."""
+    if not user_id:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE orders SET user_id = ? WHERE id = ?", (user_id, order_id))
+        await db.commit()
+
+
 async def set_google_sheets_row(order_id: int, row: int) -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("UPDATE orders SET google_sheets_row = ? WHERE id = ?", (row, order_id))
@@ -681,7 +690,7 @@ async def get_followups_with_slots() -> List[Dict[str, Any]]:
         cur = await db.execute(
             """
             SELECT f.order_id, f.stage, f.due_at, f.status,
-                   o.appointment_date, o.appointment_time
+                   o.appointment_date, o.appointment_time, o.user_id
             FROM order_followups f
             JOIN orders o ON o.id = f.order_id
             ORDER BY o.appointment_date, o.appointment_time, f.stage

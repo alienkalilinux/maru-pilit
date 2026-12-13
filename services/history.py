@@ -15,6 +15,7 @@ from database import (
     add_order,
     get_all_completed_orders,
     get_order_by_slot,
+    set_order_user_id,
 )
 from services.google_sheets import gs_service
 
@@ -76,6 +77,9 @@ async def restore_history_from_sheet() -> int:
         if dt < now - timedelta(days=HISTORY_KEEP_DAYS):
             continue
         if await get_order_by_slot(r["date"], r["time"]):
+            existing = await get_order_by_slot(r["date"], r["time"])
+            if existing and r["user_id"] and not existing.get("user_id"):
+                await set_order_user_id(existing["id"], r["user_id"])
             continue
         await add_order(
             user_id=r["user_id"],

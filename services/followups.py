@@ -27,8 +27,10 @@ from database import (
     get_order_by_slot,
     get_pending_nail_feedback,
     get_sent_confirm_older_than,
+    get_user_id_by_username,
     is_user_blocked,
     set_followup_status,
+    set_order_user_id,
 )
 from keyboards.admin import admin_visit_confirm_keyboard
 from keyboards.client import client_main_menu, format_slot_label
@@ -59,7 +61,7 @@ async def sync_followups_sheet() -> None:
     try:
         rows = await get_followups_with_slots()
         signature = tuple(
-            (r["appointment_date"], r["appointment_time"], r["stage"], r["due_at"], r["status"])
+            (r["appointment_date"], r["appointment_time"], r["stage"], r["due_at"], r["status"], r.get("user_id"))
             for r in rows
         )
         if signature == _last_synced_signature:
@@ -85,6 +87,14 @@ async def restore_followups_from_sheet() -> int:
         order = await get_order_by_slot(r["date"], r["time"])
         if not order:
             continue
+        # Telegram ID клиента теряется вместе с SQLite — восстанавливаем из вкладки
+        if not order.get("user_id"):
+            uid = r.get("user_id") or 0
+            if not uid and order.get("username"):
+                uid = await get_user_id_by_username(order["username"]) or 0
+            if uid:
+                await set_order_user_id(order["id"], uid)
+                order["user_id"] = uid
         if await get_followup(order["id"], r["stage"]):
             continue
         try:
@@ -197,6 +207,10 @@ async def _process_week_check(bot: Bot, followup: dict) -> None:
     if await is_user_blocked(order["user_id"]):
         await set_followup_status(order["order_id"], "week_check", "skipped")
         return
+    if not order.get("user_id"):
+        log.warning("Недельное напоминание #%s пропущено: неизвестен Telegram ID клиента", order["id"])
+        await set_followup_status(order["order_id"], "week_check", "skipped")
+        return
 
     text = (
         "привет!🤍\n"
@@ -218,6 +232,10 @@ async def _process_month_reminder(bot: Bot, followup: dict) -> None:
         await set_followup_status(followup["order_id"], "month_reminder", "done")
         return
     if await is_user_blocked(order["user_id"]):
+        await set_followup_status(order["order_id"], "month_reminder", "skipped")
+        return
+    if not order.get("user_id"):
+        log.warning("Напоминание через 3 недели #%s пропущено: неизвестен Telegram ID клиента", order["id"])
         await set_followup_status(order["order_id"], "month_reminder", "skipped")
         return
 
