@@ -17,6 +17,11 @@ from config import (
     CLEANUP_INTERVAL_MINUTES,
 )
 from services.google_sheets import gs_service
+from services.schedule_sheet import (
+    schedule_service,
+    sync_schedule_sheet,
+    restore_blocked_slots_from_sheet,
+)
 from database import init_db, init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots
 from services.recovery import restore_orders_from_sheet, restore_blocked_users_from_sheet
 from services.cleanup import cleanup_past_orders
@@ -79,6 +84,10 @@ async def cleanup_loop() -> None:
             await cleanup_past_orders()
         except Exception as e:
             log.exception("Ошибка автоочистки прошедших записей: %s", e)
+        try:
+            await sync_schedule_sheet()
+        except Exception as e:
+            log.exception("Ошибка синхронизации расписания: %s", e)
         await asyncio.sleep(max(1, CLEANUP_INTERVAL_MINUTES) * 60)
 
 
@@ -97,6 +106,17 @@ async def on_startup(bot: Bot) -> None:
             await restore_blocked_users_from_sheet()
         except Exception as e:
             log.exception("Не удалось восстановить заблокированных пользователей: %s", e)
+
+    # Таблица-расписание мастера (31 день, свободные/заблокированные часы)
+    if schedule_service.initialize():
+        try:
+            await restore_blocked_slots_from_sheet()
+        except Exception as e:
+            log.exception("Не удалось восстановить блокировки из таблицы расписания: %s", e)
+        try:
+            await sync_schedule_sheet()
+        except Exception as e:
+            log.exception("Не удалось обновить таблицу расписания: %s", e)
 
     # Восстанавливаем напоминания по уже существующим записям
     try:

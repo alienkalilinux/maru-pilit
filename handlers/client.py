@@ -17,6 +17,7 @@ from database import (
     get_pending_nail_feedback, mark_nail_feedback_answered,
 )
 from services.google_sheets import gs_service
+from services.schedule_sheet import sync_schedule_sheet
 from services.followups import schedule_visit_followups
 from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
@@ -781,6 +782,8 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         if gs_row:
             await set_google_sheets_row(order_id, gs_row)
 
+    await sync_schedule_sheet()
+
     await state.clear()
 
     label = format_slot_label(data["appointment_date"], data["appointment_time"])
@@ -954,6 +957,7 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
     if not success:
         await callback.answer("Не удалось отменить заказ", show_alert=True)
         return
+    await sync_schedule_sheet()
 
     # Уведомляем всех админов об отмене записи клиентом
     admin_text = (

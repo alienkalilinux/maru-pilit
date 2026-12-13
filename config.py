@@ -32,6 +32,8 @@ GOOGLE_CREDENTIALS_FILE = os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json
 # либо как JSON, либо как base64 от JSON.
 GOOGLE_CREDENTIALS_JSON = os.getenv("GOOGLE_CREDENTIALS_JSON", "")
 GOOGLE_SHEETS_ID = os.getenv("GOOGLE_SHEETS_ID", "")
+# Отдельная таблица с расписанием мастера (31 день, свободные/заблокированные часы)
+GOOGLE_SCHEDULE_SHEET_ID = os.getenv("GOOGLE_SCHEDULE_SHEET_ID", "")
 
 # Часовые настройки мастера
 WORK_START_HOUR = 10

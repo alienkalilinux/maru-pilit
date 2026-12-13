@@ -1,11 +1,23 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from datetime import datetime, timedelta
 
+from config import GOOGLE_SCHEDULE_SHEET_ID
+
 
 def admin_main_menu(google_sheets_url: str | None = None) -> InlineKeyboardMarkup:
+    schedule_url = (
+        f"https://docs.google.com/spreadsheets/d/{GOOGLE_SCHEDULE_SHEET_ID}/edit"
+        if GOOGLE_SCHEDULE_SHEET_ID
+        else None
+    )
+    schedule_button = (
+        InlineKeyboardButton(text="✦ Расписание мастера", url=schedule_url)
+        if schedule_url
+        else InlineKeyboardButton(text="✦ Расписание мастера", callback_data="admin:schedule_view")
+    )
     buttons = [
         [InlineKeyboardButton(text="✦ Заказы", callback_data="admin:orders")],
-        [InlineKeyboardButton(text="✦ Расписание мастера", callback_data="admin:schedule_view")],
+        [schedule_button],
         [InlineKeyboardButton(text="✕ Заблокировать дату", callback_data="admin:block_menu")],
         [InlineKeyboardButton(text="✦ Заблокированные даты", callback_data="admin:blocked_list")],
         [InlineKeyboardButton(text="✦ Заблокированные пользователи", callback_data="admin:blocked_users")],

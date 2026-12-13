@@ -19,6 +19,24 @@ from config import GOOGLE_CREDENTIALS_FILE, GOOGLE_CREDENTIALS_JSON, GOOGLE_SHEE
 
 logger = logging.getLogger(__name__)
 
+
+def build_credentials():
+    """Собирает credentials сервисного аккаунта Google из env или файла."""
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive",
+    ]
+    if GOOGLE_CREDENTIALS_JSON:
+        raw = GOOGLE_CREDENTIALS_JSON.strip()
+        if not raw.startswith("{"):
+            # поддержка base64-кодированного JSON
+            raw = base64.b64decode(raw).decode("utf-8")
+        info = json.loads(raw)
+        return Credentials.from_service_account_info(info, scopes=scopes)
+    if os.path.exists(GOOGLE_CREDENTIALS_FILE):
+        return Credentials.from_service_account_file(GOOGLE_CREDENTIALS_FILE, scopes=scopes)
+    return None
+
 # Столбцы таблицы (пользовательская структура):
 # A: Дата записи (Понедельник 7 декабря 12:00)
 # B: Юзернейм (@username)
@@ -58,19 +76,13 @@ class GoogleSheetsService:
             logger.warning("GOOGLE_SHEETS_ID не указан в .env.")
             return False
         try:
-            scopes = [
-                "https://www.googleapis.com/auth/spreadsheets",
-                "https://www.googleapis.com/auth/drive",
-            ]
-            if GOOGLE_CREDENTIALS_JSON:
-                raw = GOOGLE_CREDENTIALS_JSON.strip()
-                if not raw.startswith("{"):
-                    # поддержка base64-кодированного JSON
-                    raw = base64.b64decode(raw).decode("utf-8")
-                info = json.loads(raw)
-                creds = Credentials.from_service_account_info(info, scopes=scopes)
-            else:
-                creds = Credentials.from_service_account_file(GOOGLE_CREDENTIALS_FILE, scopes=scopes)
+            creds = build_credentials()
+            if creds is None:
+                logger.warning(
+                    "Ключ Google не найден ни в GOOGLE_CREDENTIALS_JSON, ни в файле '%s'.",
+                    GOOGLE_CREDENTIALS_FILE,
+                )
+                return False
             self.client = gspread.authorize(creds)
             self.spreadsheet = self.client.open_by_key(GOOGLE_SHEETS_ID)
             self.worksheet = self.spreadsheet.sheet1

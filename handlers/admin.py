@@ -19,6 +19,7 @@ from database import (
     set_followup_status, get_followup,
 )
 from services.google_sheets import gs_service
+from services.schedule_sheet import sync_schedule_sheet
 from services.followups import schedule_after_visit
 from keyboards.admin import (
     admin_main_menu, admin_orders_list_keyboard,
@@ -426,6 +427,7 @@ async def cb_admin_set_status(callback: CallbackQuery):
     _, _, order_id, new_status = callback.data.split(":")
     order_id = int(order_id)
     await update_order_status(order_id, new_status)
+    await sync_schedule_sheet()
     order = await get_order(order_id)
     blocked = await is_user_blocked(order["user_id"]) if order else False
     await safe_edit_markup(callback.message, 
@@ -666,6 +668,7 @@ async def msg_admin_worktime_end(message: Message, state: FSMContext):
     start_hour = data["admin_worktime_start"]
     is_working = end_hour > start_hour
     await update_master_schedule(dow, start_hour, end_hour, is_working)
+    await sync_schedule_sheet()
     await state.clear()
     await message.answer(
         f"Расписание обновлено: день {dow}, с {start_hour:02d}:00 до {end_hour:02d}:00, "
@@ -936,6 +939,7 @@ async def cb_admin_block_confirm(callback: CallbackQuery, state: FSMContext):
 
     lines = _pending_summary(pending)
     summary = "✓ Заблокированы даты:\n\n" + "\n".join(lines)
+    await sync_schedule_sheet()
     sheets_url = f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEETS_ID}/edit" if GOOGLE_SHEETS_ID else None
 
     # Отдельное сообщение с итогом
@@ -1004,6 +1008,7 @@ async def cb_admin_unblock_day(callback: CallbackQuery):
     for b in blocked:
         if b["appointment_date"] == date_str:
             await remove_blocked_slot(date_str, b["appointment_time"])
+    await sync_schedule_sheet()
     await callback.answer(f"Дата {date_str} разблокирована")
 
     blocked = await get_blocked_slots()
@@ -1027,6 +1032,7 @@ async def cb_admin_unblock(callback: CallbackQuery):
         return
     _, _, date_str, time_str = callback.data.split(":", 3)
     await remove_blocked_slot(date_str, time_str)
+    await sync_schedule_sheet()
 
     blocked = await get_blocked_slots()
     slots = sorted(b["appointment_time"] for b in blocked if b["appointment_date"] == date_str)
@@ -1125,6 +1131,8 @@ async def msg_admin_delete_reason(message: Message, state: FSMContext):
                 ),
             )
             return
+
+        await sync_schedule_sheet()
 
         # Отправляем причину клиенту
         client_notified = True
