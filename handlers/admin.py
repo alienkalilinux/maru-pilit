@@ -31,8 +31,12 @@ from keyboards.admin import (
     admin_delete_confirm_keyboard,
     admin_block_confirm_keyboard,
     admin_blocked_users_keyboard,
+    admin_schedule_view_keyboard,
 )
-from keyboards.client import generate_week_days, format_slot_label
+from keyboards.client import (
+    generate_week_days, format_slot_label,
+    WEEKDAYS_RU_SHORT, WEEKDAYS_RU_FULL, MONTHS_RU_SHORT,
+)
 from middlewares.admin_filter import IsAdminFilter
 from utils import safe_edit, safe_edit_markup
 
@@ -107,6 +111,69 @@ async def cb_admin_schedule(callback: CallbackQuery):
     await safe_edit(callback.message, 
         "✦ Расписание и блокировки:",
         reply_markup=admin_schedule_menu(),
+    )
+    await callback.answer()
+
+
+def _schedule_hours(day_schedule: dict | None) -> set:
+    """Множество рабочих часов дня (строки «ЧЧ:00») с учётом последнего слота."""
+    if not day_schedule or not day_schedule.get("is_working", 1):
+        return set()
+    end = min(day_schedule["end_hour"], LAST_BOOKING_HOUR)
+    return {f"{h:02d}:00" for h in range(day_schedule["start_hour"], end + 1)}
+
+
+def _master_schedule_text(schedule: list, blocked: list) -> str:
+    """Текст расписания мастера: рабочие часы по дням + будущие блокировки."""
+    sched_by_dow = {s["day_of_week"]: s for s in schedule}
+
+    lines = ["✦ РАСПИСАНИЕ МАСТЕРА", "", "РАБОЧИЕ ЧАСЫ"]
+    for dow in range(7):
+        s = sched_by_dow.get(dow)
+        name = WEEKDAYS_RU_FULL[dow]
+        if not s or not s.get("is_working", 1):
+            lines.append(f"✕ {name}: выходной")
+        else:
+            end = min(s["end_hour"], LAST_BOOKING_HOUR)
+            lines.append(f"✦ {name}: {s['start_hour']:02d}:00 — {end:02d}:00")
+
+    today = datetime.now().date()
+    horizon = today + timedelta(days=21)
+    grouped: dict = {}
+    for b in blocked:
+        try:
+            d = datetime.strptime(b["appointment_date"], "%Y-%m-%d").date()
+        except (ValueError, KeyError):
+            continue
+        if d < today or d > horizon:
+            continue
+        grouped.setdefault(d, set()).add(b["appointment_time"])
+
+    lines += ["", "ЗАБЛОКИРОВАНО (ближайшие 3 недели)"]
+    if not grouped:
+        lines.append("✦ Блокировок нет")
+    else:
+        for d in sorted(grouped):
+            times = grouped[d]
+            work = _schedule_hours(sched_by_dow.get(d.weekday()))
+            label = "весь день" if (not work or work <= times) else ", ".join(sorted(times))
+            lines.append(
+                f"✦ {WEEKDAYS_RU_SHORT[d.weekday()]}, {d.day} {MONTHS_RU_SHORT[d.month]} — {label}"
+            )
+    return "\n".join(lines)
+
+
+@router.callback_query(F.data == "admin:schedule_view")
+async def cb_admin_schedule_view(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    schedule = await get_master_schedule()
+    blocked = await get_blocked_slots()
+    await safe_edit(
+        callback.message,
+        _master_schedule_text(schedule, blocked),
+        reply_markup=admin_schedule_view_keyboard(),
     )
     await callback.answer()
 

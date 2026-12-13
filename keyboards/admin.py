@@ -5,21 +5,33 @@ from datetime import datetime, timedelta
 def admin_main_menu(google_sheets_url: str | None = None) -> InlineKeyboardMarkup:
     buttons = [
         [InlineKeyboardButton(text="✦ Заказы", callback_data="admin:orders")],
+        [InlineKeyboardButton(text="✦ Расписание мастера", callback_data="admin:schedule_view")],
         [InlineKeyboardButton(text="✕ Заблокировать дату", callback_data="admin:block_menu")],
         [InlineKeyboardButton(text="✦ Заблокированные даты", callback_data="admin:blocked_list")],
         [InlineKeyboardButton(text="✦ Заблокированные пользователи", callback_data="admin:blocked_users")],
     ]
     if google_sheets_url:
         buttons.append([InlineKeyboardButton(text="✦ Таблица записей", url=google_sheets_url)])
-    else:
-        buttons.append([InlineKeyboardButton(text="✦ Расписание", callback_data="admin:schedule")])
     buttons.append([InlineKeyboardButton(text="✦ Настройки", callback_data="admin:settings")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def admin_schedule_view_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура просмотра расписания мастера с блокировками."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✎ Изменить рабочие часы", callback_data="admin:schedule_master")],
+            [InlineKeyboardButton(text="✕ Заблокировать дату", callback_data="admin:block_menu")],
+            [InlineKeyboardButton(text="✦ Заблокированные даты", callback_data="admin:blocked_list")],
+            [InlineKeyboardButton(text="← Назад в меню", callback_data="admin:back")],
+        ]
+    )
 
 
 def admin_schedule_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text="✦ Показать расписание", callback_data="admin:schedule_view")],
             [InlineKeyboardButton(text="✕ Заблокировать дату", callback_data="admin:block_menu")],
             [InlineKeyboardButton(text="✦ Заблокированные даты", callback_data="admin:blocked_list")],
             [InlineKeyboardButton(text="← Назад в меню", callback_data="admin:back")],
