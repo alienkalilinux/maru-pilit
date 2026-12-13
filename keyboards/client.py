@@ -15,16 +15,18 @@ def format_slot_label(date_str: str, time_str: str) -> str:
     return f"{WEEKDAYS_RU_FULL[dt.weekday()]} {dt.day} {MONTHS_RU[dt.month]} в {dt.strftime('%H:%M')}"
 
 
-def client_main_menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="✦ Записаться", callback_data="client:book")],
-            [InlineKeyboardButton(text="🎁 Акции", callback_data="client:promo")],
-            [InlineKeyboardButton(text="✦ Мои записи", callback_data="client:my_orders")],
-            [InlineKeyboardButton(text="✦ Обо мне", callback_data="client:about")],
-            [InlineKeyboardButton(text="✦ Помощь", callback_data="client:help")],
-        ]
-    )
+def client_main_menu(has_orders: bool = True) -> InlineKeyboardMarkup:
+    buttons = [
+        [InlineKeyboardButton(text="✦ Записаться", callback_data="client:book")],
+        [InlineKeyboardButton(text="🎁 Акции", callback_data="client:promo")],
+    ]
+    if has_orders:
+        buttons.append([InlineKeyboardButton(text="✦ Мои записи", callback_data="client:my_orders")])
+    buttons += [
+        [InlineKeyboardButton(text="✦ Обо мне", callback_data="client:about")],
+        [InlineKeyboardButton(text="✦ Помощь", callback_data="client:help")],
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 def services_keyboard(services: list) -> InlineKeyboardMarkup:
@@ -42,7 +44,8 @@ def designs_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="Однотон — + 0 ₽", callback_data="order:design:Однотон:0")],
             [InlineKeyboardButton(text="Простой дизайн — + 500 ₽", callback_data="order:design:Простой дизайн:500")],
             [InlineKeyboardButton(text="Сложный дизайн — + 1 000 ₽", callback_data="order:design:Сложный дизайн:1000")],
-            [InlineKeyboardButton(text="✕ Без дизайна", callback_data="order:design:Без дизайна:0")],
+            [InlineKeyboardButton(text="✦ Без дизайна — +0 ₽", callback_data="order:design:Без дизайна:0")],
+            [InlineKeyboardButton(text="← Назад к услугам", callback_data="order:back_to_services")],
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
         ]
     )
@@ -206,6 +209,16 @@ def cancel_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")]
+        ]
+    )
+
+
+def comment_keyboard() -> InlineKeyboardMarkup:
+    """Комментарий можно пропустить — ввод не обязателен."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="Пропустить", callback_data="order:skip_comment")],
+            [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
         ]
     )
 

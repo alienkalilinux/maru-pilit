@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime
 
 from aiogram import Router, F
@@ -7,13 +8,16 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery, PhotoSize
 
-from config import BOT_TOKEN, is_admin, GOOGLE_SHEETS_ID, DEFAULT_MASTER_SCHEDULE, ADMIN_IDS, LAST_BOOKING_HOUR, service_occupied_hours
+from config import (
+    BOT_TOKEN, is_admin, GOOGLE_SHEETS_ID, DEFAULT_MASTER_SCHEDULE, ADMIN_IDS,
+    LAST_BOOKING_HOUR, service_occupied_hours, MASTER_TG_URL,
+)
 from database import (
     upsert_user, add_order, get_order, get_orders, get_order_messages,
     add_order_message, get_user, set_user_phone, set_google_sheets_row,
     cancel_order,
     init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots,
-    update_master_schedule, is_user_blocked,
+    update_master_schedule, is_user_blocked, has_active_orders,
     get_pending_nail_feedback, mark_nail_feedback_answered,
 )
 from services.google_sheets import gs_service
@@ -23,7 +27,7 @@ from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
     generate_week_days, days_keyboard, times_keyboard, slot_is_free,
     order_confirm_keyboard, my_orders_keyboard, order_detail_keyboard,
-    cancel_keyboard, back_to_menu_keyboard, promo_keyboard,
+    cancel_keyboard, comment_keyboard, back_to_menu_keyboard, promo_keyboard,
     format_slot_label,
     WEEKDAYS_RU_FULL, MONTHS_RU,
 )
@@ -40,16 +44,75 @@ def _days_message(days: list) -> str:
     if any(d["has_slots"] for d in days):
         return (
             "===== ДАТА И ВРЕМЯ =====\n\n"
-            "Когда тебе будет удобно прийти?\n\n"
-            "ДОСТУПНОЕ ВРЕМЯ\n"
-            "Пожалуйста, выбери свободную дату из списка ниже:\n\n"
-            "-------------------------\n"
+            "Выбери свободную дату"
         )
     return (
         "===== ДАТА И ВРЕМЯ =====\n\n"
-        "На этой неделе свободных дат нет.\n\n"
-        "Перейди на следующую неделю кнопкой ниже.\n"
+        "На этой неделе свободных дат нет\n\n"
+        "Перейди на следующую неделю кнопкой ниже"
     )
+
+
+# ---------------------------------------------------------------------------
+# Тексты главного меню и помощи
+# ---------------------------------------------------------------------------
+
+PRICE_LINES = (
+    "УСЛУГИ И ЦЕНЫ\n"
+    "Маникюр без покрытия — 1.000 ₽\n"
+    "Маникюр коротких ногтей — 1.500 ₽\n"
+    "Коррекция наращивания — 2.000 ₽\n"
+    "Наращивание — 2.500 ₽\n"
+    "Снятие покрытия — 500 ₽\n"
+    "Однотон — +0 ₽\n"
+    "Простой дизайн — +500 ₽\n"
+    "Сложный дизайн — +1.000 ₽"
+)
+
+SERVICE_CHOICE_TEXT = "===== ВЫБОР УСЛУГИ =====\n\nВыбери услугу кнопкой ниже"
+DESIGN_CHOICE_TEXT = "===== ВЫБОР ДИЗАЙНА =====\n\nВыбери дизайн кнопкой ниже"
+
+
+def _main_menu_text(has_orders: bool = True) -> str:
+    lines = [
+        "===== ГЛАВНОЕ МЕНЮ =====",
+        "",
+        "✦ Записаться — новая запись на маникюр",
+        "🎁 Акции — маникюр-сюрприз по специальной цене",
+    ]
+    if has_orders:
+        lines.append("✦ Мои записи — твои текущие записи")
+    lines += [
+        "✦ Обо мне — обо мне и моём подходе",
+        "✦ Помощь — уход за ногтями и ответы на вопросы",
+        "",
+        PRICE_LINES,
+    ]
+    return "\n".join(lines)
+
+
+HELP_TEXT = (
+    "===== ПОМОЩЬ =====\n\n"
+    "1. Уход за ногтями\n"
+    "• Первые 2 часа не мочи руки и не распаривай ногти\n"
+    "• Мой посуду и делай уборку в перчатках\n"
+    "• Не открывай ногтями банки и не используй их как инструмент\n"
+    "• Каждый день увлажняй кутикулу маслом\n"
+    "• При сколе не снимай покрытие сама — напиши мне\n"
+    "• На коррекцию записывайся раз в 3–4 недели\n\n"
+    "2. Не могу записаться\n"
+    f"Напиши мне в Telegram: {MASTER_TG_URL}"
+)
+
+
+def _normalize_phone(raw: str) -> str | None:
+    """Приводит российский номер к виду +7 (999) 123-45-67."""
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 11 and digits[0] in "78":
+        digits = digits[1:]
+    if len(digits) != 10:
+        return None
+    return f"+7 ({digits[:3]}) {digits[3:6]}-{digits[6:8]}-{digits[8:10]}"
 
 
 def _promo_note(data: dict) -> str:
@@ -64,21 +127,39 @@ def _comment_prompt(data: dict) -> str:
     if data.get("is_promo"):
         return (
             "===== ТВОИ ДАННЫЕ =====\n\n"
-            "Остался последний шаг перед сюрпризом 🎁\n\n"
             "КОММЕНТАРИЙ\n"
-            "Напиши 3 вещи, которые точно не хочешь видеть на ногтях\n"
-            "(например: «без страз», «не красный», «без геометрии»).\n\n"
-            "-------------------------\n"
+            "Перечисли 3 вещи, которые точно не хочешь видеть на ногтях\n"
+            "(например: «без страз», «не красный», «без геометрии»)\n\n"
+            "Если пожеланий нет — нажми «Пропустить»"
         )
     return (
         "===== ТВОИ ДАННЫЕ =====\n\n"
-        "Давай добавим пару штрихов.\n\n"
         "КОММЕНТАРИЙ\n"
-        "Есть ли у тебя особые пожелания к маникюру?\n"
-        "Можешь прикрепить референс в виде ссылки на Pinterest или просто фото.\n"
-        "(Если нет, просто напиши «Нет» или «-»)\n\n"
-        "-------------------------\n"
+        "Укажи пожелания к маникюру или пришли ссылку либо фото\n\n"
+        "Если пожеланий нет — нажми «Пропустить»"
     )
+
+
+def _summary_text(data: dict) -> str:
+    """Экран проверки данных перед созданием записи."""
+    total_price = data["service_price"] + data["design_price"]
+    label = format_slot_label(data["appointment_date"], data["appointment_time"])
+    return (
+        "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
+        f"{_promo_note(data)}"
+        "ДЕТАЛИ УСЛУГИ\n"
+        f"✦ Услуга: {data['service_name']}\n"
+        f"✦ Дизайн: {data['design_name']}\n\n"
+        f"ИТОГО К ОПЛАТЕ: {total_price} ₽\n\n"
+        "-------------------------\n\n"
+        "КОНТАКТЫ И ВРЕМЯ\n"
+        f"✦ Дата и время: {label}\n"
+        f"✦ Имя: {data['client_name']}\n"
+        f"✦ Телефон: {data['client_phone']}\n"
+        f"✦ Пожелания: {data.get('client_comment') or 'Нет'}\n\n"
+        "Всё верно? Подтверди запись кнопкой ниже"
+    )
+
 
 
 # ---------------------------------------------------------------------------
@@ -126,10 +207,10 @@ PROMO_TEXT = (
     "🎁 МАНИКЮР-СЮРПРИЗ\n"
     "Доверься моему вкусу в дизайне!\n\n"
     "Как это работает:\n"
-    "✦ Длину и форму ты выбираешь сама.\n"
+    "✦ Длину и форму ты выбираешь сама\n"
     "✦ Пишешь 3 вещи, которые точно не хочешь видеть на ногтях "
-    "(например: «без страз», «не красный», «без геометрии»).\n"
-    "✦ Остальное — дизайн, цвет, декор — я придумываю сама под твой стиль.\n\n"
+    "(например: «без страз», «не красный», «без геометрии»)\n"
+    "✦ Остальное — дизайн, цвет, декор — я придумываю сама под твой стиль\n\n"
     "Стоимость:\n"
     "✦ С наращиванием — 2.500₽\n"
     "✦ Без наращивания — 2.000₽\n\n"
@@ -142,6 +223,21 @@ async def _edit_or_answer(message: Message, text: str, reply_markup=None):
     if await safe_edit(message, text, reply_markup=reply_markup):
         return
     await message.answer(text, reply_markup=reply_markup)
+
+
+async def _show_days(callback: CallbackQuery, state: FSMContext, offset: int = 0):
+    """Показывает выбор дня с учётом длительности выбранной услуги."""
+    schedule = await get_master_schedule()
+    blocked = await get_blocked_slots()
+    busy = await get_busy_slots()
+    data = await state.get_data()
+    occupied = service_occupied_hours(data.get("service_name", ""))
+    days = generate_week_days(offset, schedule, blocked, busy, occupied_hours=occupied)
+    await safe_edit(
+        callback.message,
+        _days_message(days),
+        reply_markup=days_keyboard(days, offset, has_prev=offset > 0, has_next=True),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -160,40 +256,19 @@ async def cmd_start(message: Message, state: FSMContext):
             reply_markup=admin_main_menu(sheets_url),
         )
     else:
-        welcome_text = (
-            "===== ДОБРО ПОЖАЛОВАТЬ =====\n\n"
-            "Привет, я МАРУСЯ 💅\n"
-            "Давай сделаем маникюр, который станет той самой вишенкой на торте в твоём образе 🍒\n\n"
-            "Выбирай услугу:\n\n"
-            "ОСНОВНЫЕ УСЛУГИ\n"
-            "✦ Маникюр без покрытия — 1.000₽\n"
-            "✦ Маникюр коротких ногтей — 1.500₽\n"
-            "✦ Коррекция наращивания — 2.000₽\n"
-            "✦ Наращивание — 2.500₽\n"
-            "✦ Снятие покрытия — 500₽\n\n"
-            "ДИЗАЙН НОГТЕЙ\n"
-            "✦ Однотон — + 0₽\n"
-            "✦ Простой дизайн — + 500₽\n"
-            "✦ Сложный дизайн — + 1.000₽\n\n"
-            "-------------------------\n"
-            "Для выбора услуги и записи нажми на кнопку ниже."
+        has_orders = await has_active_orders(message.from_user.id)
+        await message.answer(
+            _main_menu_text(has_orders),
+            reply_markup=client_main_menu(has_orders),
         )
-        await message.answer(welcome_text, reply_markup=client_main_menu())
 
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):
     if is_admin(message.from_user.id):
-        await message.answer("Админ-панель: ✦ Заказы, ✦ Расписание, ✦ Настройки.")
+        await message.answer("Админ-панель: ✦ Заказы, ✦ Расписание, ✦ Настройки")
         return
-    await message.answer(
-        "✦ Записаться — создать новую запись на маникюр\n"
-        "🎁 Акции — маникюр-сюрприз по специальной цене\n"
-        "✦ Мои записи — твои текущие записи\n"
-        "✦ Обо мне — обо мне и моём подходе к маникюру\n"
-        "✦ Помощь — эта справка",
-        reply_markup=client_main_menu(),
-    )
+    await message.answer(HELP_TEXT, reply_markup=back_to_menu_keyboard())
 
 
 @router.callback_query(F.data == "client:help")
@@ -201,14 +276,7 @@ async def cb_client_help(callback: CallbackQuery):
     if is_admin(callback.from_user.id):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
-    await safe_edit(callback.message, 
-        "✦ Записаться — создать новую запись на маникюр\n"
-        "🎁 Акции — маникюр-сюрприз по специальной цене\n"
-        "✦ Мои записи — твои текущие записи\n"
-        "✦ Обо мне — обо мне и моём подходе к маникюру\n"
-        "✦ Помощь — эта справка",
-        reply_markup=client_main_menu(),
-    )
+    await safe_edit(callback.message, HELP_TEXT, reply_markup=back_to_menu_keyboard())
     await callback.answer()
 
 
@@ -283,14 +351,7 @@ async def cb_promo_surprise(callback: CallbackQuery, state: FSMContext):
     )
     await state.set_state(OrderCreation.choosing_day)
 
-    schedule = await get_master_schedule()
-    blocked = await get_blocked_slots()
-    busy = await get_busy_slots()
-    occupied = service_occupied_hours(promo["name"])
-    days = generate_week_days(0, schedule, blocked, busy, occupied_hours=occupied)
-
-    time_text = _days_message(days)
-    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, 0, has_prev=False, has_next=True))
+    await _show_days(callback, state, 0)
     await callback.answer()
 
 
@@ -312,19 +373,7 @@ async def cb_client_book(callback: CallbackQuery, state: FSMContext):
         return
     await state.clear()
     await state.set_state(OrderCreation.choosing_service)
-    service_text = (
-        "===== ВЫБОР УСЛУГИ =====\n\n"
-        "Пожалуйста, выбери, что ты хочешь сделать:\n\n"
-        "ОСНОВНЫЕ УСЛУГИ\n"
-        "✦ Маникюр без покрытия — 1.000₽\n"
-        "✦ Маникюр коротких ногтей — 1.500₽\n"
-        "✦ Коррекция наращивания — 2.000₽\n"
-        "✦ Наращивание — 2.500₽\n"
-        "✦ Снятие покрытия — 500₽\n\n"
-        "-------------------------\n"
-        "Нажми на кнопку ниже, чтобы выбрать услугу."
-    )
-    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, SERVICE_CHOICE_TEXT, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -350,18 +399,16 @@ async def cb_choose_service(callback: CallbackQuery, state: FSMContext):
         week_offset=0,
         photo_file_id=None,
     )
+
+    # Маникюр без покрытия — дизайн не нужен, сразу к выбору даты
+    if service["name"] == "Маникюр без покрытия":
+        await state.set_state(OrderCreation.choosing_day)
+        await _show_days(callback, state, 0)
+        await callback.answer()
+        return
+
     await state.set_state(OrderCreation.choosing_design)
-    design_text = (
-        "===== ВЫБОР ДИЗАЙНА =====\n\n"
-        "Как оформим твои ноготки?\n\n"
-        "ДИЗАЙН НОГТЕЙ\n"
-        "✦ Однотон — + 0₽\n"
-        "✦ Простой дизайн — + 500₽\n"
-        "✦ Сложный дизайн — + 1.000₽\n\n"
-        "-------------------------\n"
-        "Нажми на кнопку ниже, чтобы выбрать дизайн."
-    )
-    await safe_edit(callback.message, design_text, reply_markup=designs_keyboard())
+    await safe_edit(callback.message, DESIGN_CHOICE_TEXT, reply_markup=designs_keyboard())
     await callback.answer()
 
 
@@ -378,15 +425,7 @@ async def cb_choose_design(callback: CallbackQuery, state: FSMContext):
     await state.update_data(design_name=design_name, design_price=design_price)
     await state.set_state(OrderCreation.choosing_day)
 
-    schedule = await get_master_schedule()
-    blocked = await get_blocked_slots()
-    busy = await get_busy_slots()
-    data = await state.get_data()
-    occupied = service_occupied_hours(data.get("service_name", ""))
-    days = generate_week_days(0, schedule, blocked, busy, occupied_hours=occupied)
-
-    time_text = _days_message(days)
-    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, 0, has_prev=False, has_next=True))
+    await _show_days(callback, state, 0)
     await callback.answer()
 
 
@@ -396,19 +435,17 @@ async def cb_back_to_services(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.set_state(OrderCreation.choosing_service)
-    service_text = (
-        "===== ВЫБОР УСЛУГИ =====\n\n"
-        "Пожалуйста, выбери, что ты хочешь сделать:\n\n"
-        "ОСНОВНЫЕ УСЛУГИ\n"
-        "✦ Маникюр без покрытия — 1.000₽\n"
-        "✦ Маникюр коротких ногтей — 1.500₽\n"
-        "✦ Коррекция наращивания — 2.000₽\n"
-        "✦ Наращивание — 2.500₽\n"
-        "✦ Снятие покрытия — 500₽\n\n"
-        "-------------------------\n"
-        "Нажми на кнопку ниже, чтобы выбрать услугу."
-    )
-    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, SERVICE_CHOICE_TEXT, reply_markup=services_keyboard(SERVICES))
+    await callback.answer()
+
+
+@router.callback_query(OrderCreation.choosing_design, F.data == "order:back_to_services")
+async def cb_back_to_services_from_design(callback: CallbackQuery, state: FSMContext):
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    await state.set_state(OrderCreation.choosing_service)
+    await safe_edit(callback.message, SERVICE_CHOICE_TEXT, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -427,16 +464,7 @@ async def cb_choose_week(callback: CallbackQuery, state: FSMContext):
         return
 
     await state.update_data(week_offset=offset)
-    schedule = await get_master_schedule()
-    blocked = await get_blocked_slots()
-    busy = await get_busy_slots()
-    data = await state.get_data()
-    occupied = service_occupied_hours(data.get("service_name", ""))
-    days = generate_week_days(offset, schedule, blocked, busy, occupied_hours=occupied)
-    has_prev = offset > 0
-
-    time_text = _days_message(days)
-    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
+    await _show_days(callback, state, offset)
     await callback.answer()
 
 
@@ -491,13 +519,7 @@ async def cb_choose_day(callback: CallbackQuery, state: FSMContext):
     await state.update_data(appointment_date=date_str)
     await state.set_state(OrderCreation.choosing_time)
 
-    time_text = (
-        "===== ДАТА И ВРЕМЯ =====\n\n"
-        "Когда тебе будет удобно прийти?\n\n"
-        "ДОСТУПНОЕ ВРЕМЯ\n"
-        "Пожалуйста, выбери свободную дату и время из списка ниже:\n\n"
-        "-------------------------\n"
-    )
+    time_text = "===== ДАТА И ВРЕМЯ =====\n\nВыбери свободное время"
     await safe_edit(callback.message, time_text, reply_markup=times_keyboard(date_str, day_slots))
     await callback.answer()
 
@@ -546,7 +568,6 @@ async def cb_choose_time(callback: CallbackQuery, state: FSMContext):
 
     confirm_text = (
         "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
-        "Пожалуйста, внимательно посмотри, всё ли верно:\n\n"
         f"{_promo_note(data)}"
         "ДЕТАЛИ УСЛУГИ\n"
         f"✦ Услуга: {data['service_name']}\n"
@@ -554,7 +575,8 @@ async def cb_choose_time(callback: CallbackQuery, state: FSMContext):
         f"ИТОГО К ОПЛАТЕ: {total_price} ₽\n\n"
         "-------------------------\n\n"
         "КОНТАКТЫ И ВРЕМЯ\n"
-        f"✦ Дата и время: {label}\n"
+        f"✦ Дата и время: {label}\n\n"
+        "Всё верно? Подтверди запись кнопкой ниже"
     )
     await safe_edit(callback.message, confirm_text, reply_markup=order_confirm_keyboard())
     await callback.answer()
@@ -569,15 +591,7 @@ async def cb_back_to_days(callback: CallbackQuery, state: FSMContext):
     await state.set_state(OrderCreation.choosing_day)
     data = await state.get_data()
     offset = data.get("week_offset", 0)
-    schedule = await get_master_schedule()
-    blocked = await get_blocked_slots()
-    busy = await get_busy_slots()
-    occupied = service_occupied_hours(data.get("service_name", ""))
-    days = generate_week_days(offset, schedule, blocked, busy, occupied_hours=occupied)
-    has_prev = offset > 0
-
-    time_text = _days_message(days)
-    await safe_edit(callback.message, time_text, reply_markup=days_keyboard(days, offset, has_prev=has_prev, has_next=True))
+    await _show_days(callback, state, offset)
     await callback.answer()
 
 
@@ -591,16 +605,15 @@ async def msg_enter_name(message: Message, state: FSMContext):
         return
     name = message.text.strip()
     if not name:
-        await _edit_or_answer(message, "Пожалуйста, напиши имя.", reply_markup=cancel_keyboard())
+        await _edit_or_answer(message, "Укажи имя", reply_markup=cancel_keyboard())
         return
     await state.update_data(client_name=name)
     await state.set_state(OrderCreation.entering_phone)
     phone_text = (
         "===== ТВОИ ДАННЫЕ =====\n\n"
-        "Спасибо! Осталось несколько деталей.\n\n"
         "НОМЕР ТЕЛЕФОНА\n"
-        "Пожалуйста, введи свой номер телефона для связи:\n\n"
-        "-------------------------\n"
+        "Укажи номер телефона для связи\n\n"
+        "Формат: +7 (999) 123-45-67"
     )
     await _edit_or_answer(message, phone_text, reply_markup=cancel_keyboard())
 
@@ -613,15 +626,18 @@ async def msg_enter_name(message: Message, state: FSMContext):
 async def msg_enter_phone_text(message: Message, state: FSMContext):
     if is_admin(message.from_user.id):
         return
-    phone = message.text.strip()
+    phone = _normalize_phone(message.text)
     if not phone:
-        await _edit_or_answer(message, "Пожалуйста, введи телефон.", reply_markup=cancel_keyboard())
+        await _edit_or_answer(
+            message,
+            "Укажи номер в формате +7 (999) 123-45-67",
+            reply_markup=cancel_keyboard(),
+        )
         return
     await state.update_data(client_phone=phone)
     await state.set_state(OrderCreation.entering_comment)
     data = await state.get_data()
-    comment_text = _comment_prompt(data)
-    await _edit_or_answer(message, comment_text, reply_markup=cancel_keyboard())
+    await _edit_or_answer(message, _comment_prompt(data), reply_markup=comment_keyboard())
 
 
 # ---------------------------------------------------------------------------
@@ -633,31 +649,10 @@ async def msg_enter_comment_photo(message: Message, state: FSMContext):
     if is_admin(message.from_user.id):
         return
     photo: PhotoSize = message.photo[-1]
-    await state.update_data(photo_file_id=photo.file_id)
+    await state.update_data(photo_file_id=photo.file_id, client_comment=None)
     await state.set_state(OrderCreation.confirming)
     data = await state.get_data()
-    total_price = data["service_price"] + data["design_price"]
-    label = format_slot_label(data["appointment_date"], data["appointment_time"])
-    comment_text = _comment_prompt(data)
-    summary = (
-        "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
-        "Пожалуйста, внимательно проверь информацию:\n\n"
-        f"{_promo_note(data)}"
-        "ДЕТАЛИ УСЛУГИ\n"
-        f"✦ Услуга: {data['service_name']}\n"
-        f"✦ Дизайн: {data['design_name']}\n\n"
-        f"ИТОГО К ОПЛАТЕ: {total_price} ₽\n\n"
-        "-------------------------\n\n"
-        "КОНТАКТЫ И ВРЕМЯ\n"
-        f"✦ Дата и время: {label}\n"
-        f"✦ Имя: {data['client_name']}\n"
-        f"✦ Телефон: {data['client_phone']}\n"
-        f"✦ Пожелания: {data.get('client_comment') or 'Нет'}\n\n"
-        "-------------------------\n"
-        "Всё верно? Нажми на кнопку ниже для подтверждения."
-    )
-    await _edit_or_answer(message, comment_text, reply_markup=cancel_keyboard())
-    await _edit_or_answer(message, summary, reply_markup=order_confirm_keyboard())
+    await _edit_or_answer(message, _summary_text(data), reply_markup=order_confirm_keyboard())
 
 
 @router.message(OrderCreation.entering_comment, F.text)
@@ -669,26 +664,19 @@ async def msg_enter_comment_text(message: Message, state: FSMContext):
     await state.update_data(client_comment=comment, photo_file_id=None)
     await state.set_state(OrderCreation.confirming)
     data = await state.get_data()
-    total_price = data["service_price"] + data["design_price"]
-    label = format_slot_label(data["appointment_date"], data["appointment_time"])
-    summary = (
-        "===== ПРОВЕРЬ ДАННЫЕ =====\n\n"
-        "Пожалуйста, внимательно проверь информацию:\n\n"
-        f"{_promo_note(data)}"
-        "ДЕТАЛИ УСЛУГИ\n"
-        f"✦ Услуга: {data['service_name']}\n"
-        f"✦ Дизайн: {data['design_name']}\n\n"
-        f"ИТОГО К ОПЛАТЕ: {total_price} ₽\n\n"
-        "-------------------------\n\n"
-        "КОНТАКТЫ И ВРЕМЯ\n"
-        f"✦ Дата и время: {label}\n"
-        f"✦ Имя: {data['client_name']}\n"
-        f"✦ Телефон: {data['client_phone']}\n"
-        f"✦ Пожелания: {comment or 'Нет'}\n\n"
-        "-------------------------\n"
-        "Всё верно? Нажми на кнопку ниже для подтверждения."
-    )
-    await _edit_or_answer(message, summary, reply_markup=order_confirm_keyboard())
+    await _edit_or_answer(message, _summary_text(data), reply_markup=order_confirm_keyboard())
+
+
+@router.callback_query(OrderCreation.entering_comment, F.data == "order:skip_comment")
+async def cb_skip_comment(callback: CallbackQuery, state: FSMContext):
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    await state.update_data(client_comment=None, photo_file_id=None)
+    await state.set_state(OrderCreation.confirming)
+    data = await state.get_data()
+    await safe_edit(callback.message, _summary_text(data), reply_markup=order_confirm_keyboard())
+    await callback.answer()
 
 
 # ---------------------------------------------------------------------------
@@ -704,8 +692,7 @@ async def cb_confirm_details(callback: CallbackQuery, state: FSMContext):
     await safe_edit(callback.message, 
         "===== ТВОИ ДАННЫЕ =====\n\n"
         "ИМЯ\n"
-        "Напиши, пожалуйста, как к тебе обращаться:\n\n"
-        "-------------------------\n"
+        "Укажи, как к тебе обращаться"
     )
     await callback.answer()
 
@@ -788,7 +775,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
 
     label = format_slot_label(data["appointment_date"], data["appointment_time"])
     await safe_edit(callback.message, 
-        f"✓ Запись оформлена! Заказ #{order_id}\n\n"
+        f"✓ Запись оформлена, заказ #{order_id}\n\n"
         f"Скоро свяжусь с тобой для подтверждения 💅",
         reply_markup=back_to_menu_keyboard(),
     )
@@ -835,10 +822,9 @@ async def cb_cancel(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.clear()
-    await safe_edit(callback.message, 
-        "Главное меню:",
-        reply_markup=client_main_menu(),
-    )
+    has_orders = await has_active_orders(callback.from_user.id)
+    await safe_edit(callback.message, _main_menu_text(has_orders),
+                    reply_markup=client_main_menu(has_orders))
     await callback.answer()
 
 
@@ -848,19 +834,7 @@ async def cb_change(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.set_state(OrderCreation.choosing_service)
-    service_text = (
-        "===== ВЫБОР УСЛУГИ =====\n\n"
-        "Пожалуйста, выбери, что ты хочешь сделать:\n\n"
-        "ОСНОВНЫЕ УСЛУГИ\n"
-        "✦ Маникюр без покрытия — 1.000₽\n"
-        "✦ Маникюр коротких ногтей — 1.500₽\n"
-        "✦ Коррекция наращивания — 2.000₽\n"
-        "✦ Наращивание — 2.500₽\n"
-        "✦ Снятие покрытия — 500₽\n\n"
-        "-------------------------\n"
-        "Нажми на кнопку ниже, чтобы выбрать услугу."
-    )
-    await safe_edit(callback.message, service_text, reply_markup=services_keyboard(SERVICES))
+    await safe_edit(callback.message, SERVICE_CHOICE_TEXT, reply_markup=services_keyboard(SERVICES))
     await callback.answer()
 
 
@@ -878,7 +852,7 @@ async def cb_client_my_orders(callback: CallbackQuery):
     user_orders = [o for o in orders if o["user_id"] == callback.from_user.id and o["status"] != "done"]
     if not user_orders:
         await safe_edit(callback.message, 
-            "У тебя пока нет записей.",
+            "У тебя пока нет записей",
             reply_markup=back_to_menu_keyboard(),
         )
         await callback.answer()
@@ -926,10 +900,9 @@ async def cb_client_back_to_menu(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Неизвестная команда", show_alert=True)
         return
     await state.clear()
-    await safe_edit(callback.message, 
-        "Главное меню:",
-        reply_markup=client_main_menu(),
-    )
+    has_orders = await has_active_orders(callback.from_user.id)
+    await safe_edit(callback.message, _main_menu_text(has_orders),
+                    reply_markup=client_main_menu(has_orders))
     await callback.answer()
 
 
@@ -979,8 +952,8 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
 
     await state.clear()
     await safe_edit(callback.message, 
-        f"✕ Заказ #{order_id} отменён.\n\n"
-        f"Ты можешь создать новую запись в любое время.",
+        f"✕ Заказ #{order_id} отменён\n\n"
+        f"Ты можешь создать новую запись в любое время",
         reply_markup=back_to_menu_keyboard(),
     )
     await callback.answer("Заказ отменён")
@@ -1019,7 +992,7 @@ async def msg_client_chat(message: Message, state: FSMContext):
                 log.warning("Не удалось передать ответ клиента админу %s: %s", admin_id, e)
         await message.answer(
             "Спасибо, что поделилась! Передала всё мастеру 💅",
-            reply_markup=client_main_menu(),
+            reply_markup=client_main_menu(await has_active_orders(message.from_user.id)),
         )
         return
 
@@ -1048,6 +1021,6 @@ async def msg_client_chat(message: Message, state: FSMContext):
             log.exception("Не удалось переслать сообщение админу: %s", e)
     else:
         await message.answer(
-            "У тебя нет активных заказов. Создай запись через кнопку ✦ Записаться.",
-            reply_markup=client_main_menu(),
+            "У тебя нет активных заказов. Создай запись через кнопку ✦ Записаться",
+            reply_markup=client_main_menu(False),
         )

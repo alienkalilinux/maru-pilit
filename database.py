@@ -350,6 +350,16 @@ async def get_orders_count() -> int:
         return row[0]
 
 
+async def has_active_orders(user_id: int) -> bool:
+    """Есть ли у клиента незавершённые записи (для показа пункта «Мои записи»)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT 1 FROM orders WHERE user_id = ? AND status != 'done' LIMIT 1",
+            (user_id,),
+        )
+        return (await cur.fetchone()) is not None
+
+
 # ------------------------------------------------------------------
 # Активные заказы и история завершённых
 # ------------------------------------------------------------------

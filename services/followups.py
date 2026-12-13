@@ -192,7 +192,7 @@ async def _process_confirm(bot: Bot, followup: dict) -> None:
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
         f"Услуга: {order['service']}\n"
         f"✦ {label}\n\n"
-        f"Подтверди, пожалуйста, что запись состоялась — тогда я напомню клиенту "
+        f"Подтверди, что запись состоялась — тогда я напомню клиенту "
         f"узнать, как ноготки, и позову на обновление."
     )
     await _send_to_admins(bot, text, reply_markup=admin_visit_confirm_keyboard(order["id"]))
