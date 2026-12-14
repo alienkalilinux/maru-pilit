@@ -1,5 +1,6 @@
 """Напоминания после записи.
 
+0. За сутки до визита клиенту приходит напоминание со временем и адресом.
 1. Когда процедура закончилась (начало + длительность), админу приходит
    сообщение с кнопками «Запись прошла» / «Клиент не пришёл».
 2. Если админ подтвердил визит — через неделю клиенту уходит вопрос
@@ -41,6 +42,12 @@ log = logging.getLogger(__name__)
 # Если админ так и не нажал кнопку подтверждения — через столько дней
 # считаем подтверждение неактуальным и прекращаем ждать.
 CONFIRM_EXPIRE_DAYS = 7
+
+# Напоминание клиенту за сутки до визита
+ADDRESS_TEXT = (
+    "метро Отрадное, ул. Декабристов 29, подъезд 3 "
+    "(домофон 138#3800), этаж 4, квартира 112"
+)
 
 
 def _parse_slot(date_str: str, time_str: str) -> datetime | None:
@@ -115,11 +122,16 @@ async def restore_followups_from_sheet() -> int:
 
 async def schedule_visit_followups(order_id: int, appointment_date: str,
                                    appointment_time: str, service: str) -> None:
-    """Планирует подтверждение визита сразу после окончания процедуры."""
+    """Планирует напоминание за сутки и подтверждение визита после процедуры."""
     start = _parse_slot(appointment_date, appointment_time)
     if not start:
         return
     duration = SERVICE_DURATIONS.get(service, 1)
+    # За сутки до визита — только если запись сделана заранее,
+    # иначе клиент получил бы «завтра» про сегодняшний визит.
+    day_before = start - timedelta(days=1)
+    if day_before > datetime.now():
+        await add_followup(order_id, "day_before", day_before)
     await add_followup(order_id, "confirm", start + timedelta(hours=duration))
     await sync_followups_sheet()
 
@@ -160,12 +172,19 @@ async def rebuild_followups() -> None:
             continue
         if start < now - timedelta(days=CONFIRM_EXPIRE_DAYS):
             continue
-        if await get_followup(order["id"], "confirm"):
-            continue
-        duration = SERVICE_DURATIONS.get(order.get("service", ""), 1)
-        due = start + timedelta(hours=duration)
-        await add_followup(order["id"], "confirm", due)
-        restored += 1
+        if not await get_followup(order["id"], "confirm"):
+            duration = SERVICE_DURATIONS.get(order.get("service", ""), 1)
+            due = start + timedelta(hours=duration)
+            await add_followup(order["id"], "confirm", due)
+            restored += 1
+        # Будущим визитам — напоминание за сутки с адресом
+        day_before = start - timedelta(days=1)
+        if (
+            day_before > now
+            and order.get("user_id")
+            and not await get_followup(order["id"], "day_before")
+        ):
+            await add_followup(order["id"], "day_before", day_before)
     if restored:
         log.info("Восстановлено напоминаний о визите: %d", restored)
     await sync_followups_sheet()
@@ -177,6 +196,38 @@ async def _send_to_admins(bot: Bot, text: str, reply_markup=None) -> None:
             await bot.send_message(admin_id, text, reply_markup=reply_markup)
         except Exception as e:
             log.warning("Не удалось отправить напоминание админу %s: %s", admin_id, e)
+
+
+async def _process_day_before(bot: Bot, followup: dict) -> None:
+    order = await get_order(followup["order_id"])
+    if not order or order.get("status") == "cancelled":
+        await set_followup_status(followup["order_id"], "day_before", "skipped")
+        return
+    if not order.get("user_id"):
+        log.warning("Напоминание за сутки #%s пропущено: неизвестен Telegram ID клиента", order["id"])
+        await set_followup_status(followup["order_id"], "day_before", "skipped")
+        return
+    if await is_user_blocked(order["user_id"]):
+        await set_followup_status(followup["order_id"], "day_before", "skipped")
+        return
+
+    # Если визит уже наступил (напоминание запоздало) — не пишем «завтра»
+    start = _parse_slot(order["appointment_date"], order["appointment_time"])
+    if not start or start.date() <= datetime.now().date():
+        await set_followup_status(order["id"], "day_before", "skipped")
+        return
+
+    text = (
+        "приветик! 🤍\n"
+        f"ты записана завтра в {order['appointment_time']} на ноготочки 💕\n\n"
+        "адрес:\n"
+        f"{ADDRESS_TEXT}"
+    )
+    try:
+        await bot.send_message(order["user_id"], text)
+        await set_followup_status(order["id"], "day_before", "sent")
+    except Exception as e:
+        log.warning("Не удалось отправить напоминание за сутки клиенту %s: %s", order["user_id"], e)
 
 
 async def _process_confirm(bot: Bot, followup: dict) -> None:
@@ -264,7 +315,9 @@ async def process_due_followups(bot: Bot) -> int:
     for followup in followups:
         stage = followup["stage"]
         try:
-            if stage == "confirm":
+            if stage == "day_before":
+                await _process_day_before(bot, followup)
+            elif stage == "confirm":
                 await _process_confirm(bot, followup)
             elif stage == "week_check":
                 await _process_week_check(bot, followup)
