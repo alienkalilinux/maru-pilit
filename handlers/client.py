@@ -6,7 +6,7 @@ from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery, PhotoSize
+from aiogram.types import Message, CallbackQuery, PhotoSize, ReplyKeyboardRemove
 
 from config import (
     BOT_TOKEN, is_admin, GOOGLE_SHEETS_ID, DEFAULT_MASTER_SCHEDULE, ADMIN_IDS,
@@ -27,7 +27,8 @@ from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
     generate_week_days, days_keyboard, times_keyboard, slot_is_free,
     order_confirm_keyboard, my_orders_keyboard, order_detail_keyboard,
-    cancel_keyboard, comment_keyboard, back_to_menu_keyboard, promo_keyboard,
+    cancel_keyboard, comment_keyboard, name_keyboard, phone_keyboard,
+    back_to_menu_keyboard, promo_keyboard,
     format_slot_label,
     WEEKDAYS_RU_FULL, MONTHS_RU,
 )
@@ -64,7 +65,6 @@ PRICE_LINES = (
     "Коррекция наращивания — 2.000 ₽\n"
     "Наращивание — 2.500 ₽\n"
     "Снятие покрытия — 500 ₽\n"
-    "Однотон — +0 ₽\n"
     "Простой дизайн — +500 ₽\n"
     "Сложный дизайн — +1.000 ₽"
 )
@@ -238,6 +238,33 @@ async def _show_days(callback: CallbackQuery, state: FSMContext, offset: int = 0
         _days_message(days),
         reply_markup=days_keyboard(days, offset, has_prev=offset > 0, has_next=True),
     )
+
+
+PHONE_PROMPT = (
+    "===== ТВОИ ДАННЫЕ =====\n\n"
+    "НОМЕР ТЕЛЕФОНА\n"
+    "Укажи номер телефона для связи или нажми «Поделиться контактом»\n\n"
+    "Формат: +7 (999) 123-45-67"
+)
+
+PHONE_HINT = "Или поделись контактом Telegram 👇"
+
+CANCEL_BUTTON_TEXT = "✕ Отмена — в главное меню"
+
+
+async def _ask_for_phone(message: Message) -> None:
+    """Шаг телефона: текст с отменой и reply-кнопка «Поделиться контактом»."""
+    await _edit_or_answer(message, PHONE_PROMPT, reply_markup=cancel_keyboard())
+    await message.answer(PHONE_HINT, reply_markup=phone_keyboard())
+
+
+async def _ask_for_comment(message: Message, data: dict) -> None:
+    """Убирает reply-клавиатуру телефона и показывает шаг комментария."""
+    sent = await message.answer(_comment_prompt(data), reply_markup=ReplyKeyboardRemove())
+    try:
+        await sent.edit_reply_markup(reply_markup=comment_keyboard())
+    except Exception as e:
+        log.debug("Не удалось показать клавиатуру комментария: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -603,41 +630,72 @@ async def cb_back_to_days(callback: CallbackQuery, state: FSMContext):
 async def msg_enter_name(message: Message, state: FSMContext):
     if is_admin(message.from_user.id):
         return
-    name = message.text.strip()
+    name = message.text.strip() if message.text else ""
     if not name:
-        await _edit_or_answer(message, "Укажи имя", reply_markup=cancel_keyboard())
+        await _edit_or_answer(message, "Укажи имя", reply_markup=name_keyboard())
         return
     await state.update_data(client_name=name)
     await state.set_state(OrderCreation.entering_phone)
-    phone_text = (
-        "===== ТВОИ ДАННЫЕ =====\n\n"
-        "НОМЕР ТЕЛЕФОНА\n"
-        "Укажи номер телефона для связи\n\n"
-        "Формат: +7 (999) 123-45-67"
-    )
-    await _edit_or_answer(message, phone_text, reply_markup=cancel_keyboard())
+    await _ask_for_phone(message)
+
+
+@router.callback_query(OrderCreation.entering_name, F.data == "order:skip_name")
+async def cb_skip_name(callback: CallbackQuery, state: FSMContext):
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    name = (callback.from_user.first_name or "").strip() or "Клиент"
+    await state.update_data(client_name=name)
+    await state.set_state(OrderCreation.entering_phone)
+    await _ask_for_phone(callback.message)
+    await callback.answer()
 
 
 # ---------------------------------------------------------------------------
 # Клиент: ввод телефона
 # ---------------------------------------------------------------------------
 
-@router.message(OrderCreation.entering_phone, F.text)
-async def msg_enter_phone_text(message: Message, state: FSMContext):
+@router.message(OrderCreation.entering_phone, F.contact)
+async def msg_enter_phone_contact(message: Message, state: FSMContext):
     if is_admin(message.from_user.id):
         return
-    phone = _normalize_phone(message.text)
+    phone = _normalize_phone(message.contact.phone_number or "")
     if not phone:
-        await _edit_or_answer(
-            message,
+        await message.answer(
             "Укажи номер в формате +7 (999) 123-45-67",
-            reply_markup=cancel_keyboard(),
+            reply_markup=phone_keyboard(),
         )
         return
     await state.update_data(client_phone=phone)
     await state.set_state(OrderCreation.entering_comment)
     data = await state.get_data()
-    await _edit_or_answer(message, _comment_prompt(data), reply_markup=comment_keyboard())
+    await _ask_for_comment(message, data)
+
+
+@router.message(OrderCreation.entering_phone, F.text)
+async def msg_enter_phone_text(message: Message, state: FSMContext):
+    if is_admin(message.from_user.id):
+        return
+    if message.text.strip() == CANCEL_BUTTON_TEXT:
+        await state.clear()
+        has_orders = await has_active_orders(message.from_user.id)
+        await message.answer("Возвращаю в главное меню", reply_markup=ReplyKeyboardRemove())
+        await message.answer(
+            _main_menu_text(has_orders),
+            reply_markup=client_main_menu(has_orders),
+        )
+        return
+    phone = _normalize_phone(message.text)
+    if not phone:
+        await message.answer(
+            "Укажи номер в формате +7 (999) 123-45-67",
+            reply_markup=phone_keyboard(),
+        )
+        return
+    await state.update_data(client_phone=phone)
+    await state.set_state(OrderCreation.entering_comment)
+    data = await state.get_data()
+    await _ask_for_comment(message, data)
 
 
 # ---------------------------------------------------------------------------
@@ -692,7 +750,9 @@ async def cb_confirm_details(callback: CallbackQuery, state: FSMContext):
     await safe_edit(callback.message, 
         "===== ТВОИ ДАННЫЕ =====\n\n"
         "ИМЯ\n"
-        "Укажи, как к тебе обращаться"
+        "Укажи, как к тебе обращаться\n\n"
+        "Можно пропустить — возьму имя из Telegram",
+        reply_markup=name_keyboard(),
     )
     await callback.answer()
 
@@ -782,10 +842,13 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Заказ оформлен!")
 
     try:
+        service_line = data['service_name']
+        if data.get('design_name') and data['design_name'] != "Без дизайна":
+            service_line += f" + {data['design_name']}"
         admin_text = (
             f"✦ Новый заказ #{order_id}\n"
-            f"Клиент: {callback.from_user.first_name} (@{callback.from_user.username})\n"
-            f"Услуга: {data['service_name']} + {data['design_name']}\n"
+            f"Клиент: {data.get('client_name') or callback.from_user.first_name} (@{callback.from_user.username})\n"
+            f"Услуга: {service_line}\n"
             f"✦ {label}\n"
             f"✦ {total_price} ₽\n"
             f"✦ Телефон: {data.get('client_phone') or '—'}\n"

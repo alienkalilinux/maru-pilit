@@ -1,4 +1,6 @@
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (
+    InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton,
+)
 from datetime import datetime, timedelta
 
 from config import LAST_BOOKING_HOUR
@@ -41,10 +43,9 @@ def services_keyboard(services: list) -> InlineKeyboardMarkup:
 def designs_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="Однотон — + 0 ₽", callback_data="order:design:Однотон:0")],
             [InlineKeyboardButton(text="Простой дизайн — + 500 ₽", callback_data="order:design:Простой дизайн:500")],
             [InlineKeyboardButton(text="Сложный дизайн — + 1 000 ₽", callback_data="order:design:Сложный дизайн:1000")],
-            [InlineKeyboardButton(text="✦ Без дизайна — +0 ₽", callback_data="order:design:Без дизайна:0")],
+            [InlineKeyboardButton(text="Пропустить", callback_data="order:design:Без дизайна:0")],
             [InlineKeyboardButton(text="← Назад к услугам", callback_data="order:back_to_services")],
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
         ]
@@ -220,6 +221,28 @@ def comment_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="Пропустить", callback_data="order:skip_comment")],
             [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
         ]
+    )
+
+
+def name_keyboard() -> InlineKeyboardMarkup:
+    """Имя можно пропустить — возьмём имя из Telegram."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="Пропустить", callback_data="order:skip_name")],
+            [InlineKeyboardButton(text="✕ Отмена — в главное меню", callback_data="order:cancel")],
+        ]
+    )
+
+
+def phone_keyboard() -> ReplyKeyboardMarkup:
+    """Кнопка «Поделиться контактом» на шаге ввода телефона."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="Поделиться контактом", request_contact=True)],
+            [KeyboardButton(text="✕ Отмена — в главное меню")],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
     )
 
 

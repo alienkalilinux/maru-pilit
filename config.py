@@ -112,9 +112,6 @@ SERVICE_DESCRIPTIONS = {
 }
 
 DESIGN_DESCRIPTIONS = {
-    "Однотон": {
-        "description": "В один тон любой цвет.",
-    },
     "Простой дизайн": {
         "description": "Кошачий глаз, втирка, френч, полька дот, стразы.",
     },
