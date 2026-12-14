@@ -794,7 +794,7 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
     order_id = await add_order(
         user_id=callback.from_user.id,
         username=callback.from_user.username,
-        first_name=callback.from_user.first_name,
+        first_name=data.get("client_name") or callback.from_user.first_name,
         service=data["service_name"],
         appointment_date=data["appointment_date"],
         appointment_time=data["appointment_time"],
@@ -849,18 +849,21 @@ async def cb_confirm(callback: CallbackQuery, state: FSMContext):
         service_line = data['service_name']
         if data.get('design_name') and data['design_name'] != "Без дизайна":
             service_line += f" + {data['design_name']}"
+        client_name = data.get("client_name") or callback.from_user.first_name or "—"
+        username = f"@{callback.from_user.username}" if callback.from_user.username else "—"
         admin_text = (
-            f"✦ Новый заказ #{order_id}\n"
-            f"Клиент: {data.get('client_name') or callback.from_user.first_name} (@{callback.from_user.username})\n"
+            f"✦ Новая запись #{order_id}\n\n"
+            f"Имя: {client_name}\n"
+            f"Юзернейм: {username}\n"
+            f"Телефон: {data.get('client_phone') or '—'}\n"
             f"Услуга: {service_line}\n"
-            f"✦ {label}\n"
-            f"✦ {total_price} ₽\n"
-            f"✦ Телефон: {data.get('client_phone') or '—'}\n"
+            f"Дата: {label}\n"
+            f"Цена: {total_price} ₽\n"
         )
-        if data.get("is_promo"):
-            admin_text = f"🎁 АКЦИЯ «МАНИКЮР-СЮРПРИЗ»\n" + admin_text
         if data.get("client_comment"):
-            admin_text += f"✦ Пожелание: {data['client_comment']}\n"
+            admin_text += f"Пожелание: {data['client_comment']}\n"
+        if data.get("is_promo"):
+            admin_text = "🎁 АКЦИЯ «МАНИКЮР-СЮРПРИЗ»\n" + admin_text
         for admin_id in (ADMIN_IDS or [1643723198]):
             try:
                 if data.get("photo_file_id"):
