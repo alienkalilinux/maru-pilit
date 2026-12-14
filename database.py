@@ -287,7 +287,15 @@ async def get_google_sheets_row(order_id: int) -> Optional[int]:
 async def get_order(order_id: int) -> Optional[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = sqlite3.Row
-        cur = await db.execute("SELECT * FROM orders WHERE id = ?", (order_id,))
+        cur = await db.execute(
+            """
+            SELECT o.*, u.phone AS client_phone
+            FROM orders o
+            LEFT JOIN users u ON u.user_id = o.user_id
+            WHERE o.id = ?
+            """,
+            (order_id,),
+        )
         row = await cur.fetchone()
         return dict(row) if row else None
 
