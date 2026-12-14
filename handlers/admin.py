@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
-from config import is_admin, GOOGLE_SHEETS_ID, LAST_BOOKING_HOUR
+from config import is_admin, GOOGLE_SHEETS_ID, LAST_BOOKING_HOUR, ADMIN_IDS
 from database import (
     get_orders, get_orders_count, get_order, update_order_status,
     get_active_orders, get_active_orders_count,
@@ -24,6 +24,7 @@ from services.google_sheets import gs_service
 from services.schedule_sheet import sync_schedule_sheet
 from services.history import sync_history_sheet
 from services.followups import schedule_after_visit, sync_followups_sheet
+from services.notify import notify_admins
 from keyboards.admin import (
     admin_main_menu, admin_orders_list_keyboard,
     admin_order_detail_keyboard, admin_status_keyboard,
@@ -90,6 +91,20 @@ async def cmd_admin(message: Message):
     await message.answer(
         "✦ Админ-панель мастера",
         reply_markup=admin_main_menu(sheets_url),
+    )
+
+
+@router.message(Command("testnotify"))
+async def cmd_test_notify(message: Message):
+    """Проверка доставки уведомлений: /testnotify в админ-аккаунте."""
+    if not is_admin(message.from_user.id):
+        return
+    sent = await notify_admins(
+        message.bot,
+        "Проверка уведомлений: если ты видишь это сообщение, уведомления работают ✓",
+    )
+    await message.answer(
+        f"Уведомление отправлено админам: {sent} из {len(ADMIN_IDS) or 1}"
     )
 
 
@@ -1180,6 +1195,16 @@ async def msg_admin_delete_reason(message: Message, state: FSMContext):
             return
 
         await sync_schedule_sheet()
+
+        # Уведомляем остальных админов, что запись удалена
+        cancel_text = (
+            f"✕ Заказ #{order_id} удалён администратором\n"
+            f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
+            f"Услуга: {order['service']}\n"
+            f"✦ {order['appointment_date']} в {order['appointment_time']}\n"
+            f"Причина: {reason}\n"
+        )
+        await notify_admins(message.bot, cancel_text, skip=(message.from_user.id,))
 
         # Отправляем причину клиенту
         client_notified = True

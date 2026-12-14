@@ -24,6 +24,7 @@ from database import (
 from services.google_sheets import gs_service
 from services.schedule_sheet import sync_schedule_sheet
 from services.followups import schedule_visit_followups, sync_followups_sheet
+from services.notify import notify_admins
 from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
     generate_week_days, days_keyboard, times_keyboard, slot_is_free,
@@ -993,7 +994,6 @@ async def cb_day_come(callback: CallbackQuery, state: FSMContext):
         return
 
     await add_followup(order_id, "client_confirmed", datetime.now(), status="done")
-    await sync_followups_sheet()
 
     admin_text = (
         f"✓ Клиент подтвердил визит\n\n"
@@ -1002,11 +1002,12 @@ async def cb_day_come(callback: CallbackQuery, state: FSMContext):
         f"Телефон: {order.get('client_phone') or '—'}\n"
         f"✦ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
     )
-    for admin_id in (ADMIN_IDS or [1643723198]):
-        try:
-            await callback.bot.send_message(admin_id, admin_text)
-        except Exception as e:
-            log.exception("Не удалось уведомить админа %s о подтверждении: %s", admin_id, e)
+    await notify_admins(callback.bot, admin_text)
+
+    try:
+        await sync_followups_sheet()
+    except Exception as e:
+        log.exception("Не удалось синхронизировать напоминания после подтверждения #%s: %s", order_id, e)
 
     await safe_edit(
         callback.message,
@@ -1026,23 +1027,28 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
     if not order or order["user_id"] != callback.from_user.id:
         await callback.answer("Неизвестная команда", show_alert=True)
         return
-    if order["status"] != "new":
+    if order["status"] in ("done", "cancelled"):
         await callback.answer("Этот заказ нельзя отменить", show_alert=True)
         return
 
+    # 1. Убираем строку из таблицы заказов (сбой Google не должен мешать отмене)
     if gs_service._initialized:
-        label = format_slot_label(order["appointment_date"], order["appointment_time"])
-        deleted = gs_service.delete_order_row(label)
-        if not deleted:
-            log.warning("Строка заказа #%s не найдена в таблице для удаления", order_id)
+        try:
+            label = format_slot_label(order["appointment_date"], order["appointment_time"])
+            if not gs_service.delete_order_row(label):
+                log.warning("Строка заказа #%s не найдена в таблице для удаления", order_id)
+        except Exception as e:
+            log.exception("Не удалось удалить строку заказа #%s из таблицы: %s", order_id, e)
 
+    # 2. Удаляем заказ из бота
     success = await cancel_order(order_id, callback.from_user.id)
     if not success:
         await callback.answer("Не удалось отменить заказ", show_alert=True)
         return
-    await sync_schedule_sheet()
+    log.info("Клиент %s отменил заказ #%s", callback.from_user.id, order_id)
 
-    # Уведомляем всех админов об отмене записи клиентом
+    # 3. Сразу уведомляем админов — до любых операций с Google, чтобы
+    #    сбой синхронизации расписания не «съел» уведомление.
     admin_text = (
         f"✕ Заказ #{order_id} отменён клиентом\n"
         f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
@@ -1053,12 +1059,13 @@ async def cb_client_cancel_order(callback: CallbackQuery, state: FSMContext):
     if order.get("client_comment"):
         admin_text += f"✦ Пожелание: {order['client_comment']}\n"
 
-    admin_ids = ADMIN_IDS if ADMIN_IDS else [1643723198]
-    for admin_id in admin_ids:
-        try:
-            await callback.bot.send_message(admin_id, admin_text)
-        except Exception as e:
-            log.exception("Не удалось уведомить админа %s об отмене заказа: %s", admin_id, e)
+    await notify_admins(callback.bot, admin_text)
+
+    # 4. Освобождаем слот в таблице расписания
+    try:
+        await sync_schedule_sheet()
+    except Exception as e:
+        log.exception("Не удалось синхронизировать расписание после отмены #%s: %s", order_id, e)
 
     await state.clear()
     await safe_edit(callback.message, 
