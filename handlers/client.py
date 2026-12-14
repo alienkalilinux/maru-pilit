@@ -19,10 +19,11 @@ from database import (
     init_master_schedule, get_master_schedule, get_blocked_slots, get_busy_slots,
     update_master_schedule, is_user_blocked, has_active_orders,
     get_pending_nail_feedback, mark_nail_feedback_answered,
+    add_followup, get_followup,
 )
 from services.google_sheets import gs_service
 from services.schedule_sheet import sync_schedule_sheet
-from services.followups import schedule_visit_followups
+from services.followups import schedule_visit_followups, sync_followups_sheet
 from keyboards.client import (
     client_main_menu, services_keyboard, designs_keyboard,
     generate_week_days, days_keyboard, times_keyboard, slot_is_free,
@@ -969,6 +970,50 @@ async def cb_client_back_to_menu(callback: CallbackQuery, state: FSMContext):
     await safe_edit(callback.message, _main_menu_text(has_orders),
                     reply_markup=client_main_menu(has_orders))
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("day:come:"))
+async def cb_day_come(callback: CallbackQuery, state: FSMContext):
+    """Клиент нажал «Приду» под напоминанием за сутки."""
+    if is_admin(callback.from_user.id):
+        await callback.answer("Неизвестная команда", show_alert=True)
+        return
+    order_id = int(callback.data.split(":")[2])
+    order = await get_order(order_id)
+    if not order or order["user_id"] != callback.from_user.id:
+        await callback.answer("Заказ не найден", show_alert=True)
+        return
+    if order["status"] == "cancelled":
+        await callback.answer("Эта запись уже отменена", show_alert=True)
+        return
+
+    already = await get_followup(order_id, "client_confirmed")
+    if already and already["status"] == "done":
+        await callback.answer("Ты уже подтвердила ✓")
+        return
+
+    await add_followup(order_id, "client_confirmed", datetime.now(), status="done")
+    await sync_followups_sheet()
+
+    admin_text = (
+        f"✓ Клиент подтвердил визит\n\n"
+        f"Заказ #{order_id}\n"
+        f"Клиент: {order['first_name'] or '—'} (@{order['username'] or '—'})\n"
+        f"Телефон: {order.get('client_phone') or '—'}\n"
+        f"✦ {format_slot_label(order['appointment_date'], order['appointment_time'])}\n"
+    )
+    for admin_id in (ADMIN_IDS or [1643723198]):
+        try:
+            await callback.bot.send_message(admin_id, admin_text)
+        except Exception as e:
+            log.exception("Не удалось уведомить админа %s о подтверждении: %s", admin_id, e)
+
+    await safe_edit(
+        callback.message,
+        (callback.message.text or "") + "\n\n✓ Жду тебя, до встречи 💕",
+        reply_markup=None,
+    )
+    await callback.answer("Жду тебя ✓")
 
 
 @router.callback_query(F.data.startswith("client:cancel_order:"))

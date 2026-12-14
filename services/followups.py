@@ -34,7 +34,7 @@ from database import (
     set_order_user_id,
 )
 from keyboards.admin import admin_visit_confirm_keyboard
-from keyboards.client import client_main_menu, format_slot_label
+from keyboards.client import client_main_menu, format_slot_label, day_before_keyboard
 from services.google_sheets import gs_service
 
 log = logging.getLogger(__name__)
@@ -224,7 +224,10 @@ async def _process_day_before(bot: Bot, followup: dict) -> None:
         f"{ADDRESS_TEXT}"
     )
     try:
-        await bot.send_message(order["user_id"], text)
+        await bot.send_message(
+            order["user_id"], text,
+            reply_markup=day_before_keyboard(order["id"]),
+        )
         await set_followup_status(order["id"], "day_before", "sent")
     except Exception as e:
         log.warning("Не удалось отправить напоминание за сутки клиенту %s: %s", order["user_id"], e)

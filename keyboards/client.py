@@ -246,6 +246,16 @@ def phone_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
+def day_before_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    """Кнопки под напоминанием за сутки: подтвердить визит или отменить запись."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✓ Приду", callback_data=f"day:come:{order_id}")],
+            [InlineKeyboardButton(text="✕ Отменить запись", callback_data=f"client:cancel_order:{order_id}")],
+        ]
+    )
+
+
 def my_orders_keyboard(orders: list) -> InlineKeyboardMarkup:
     buttons = []
     for o in orders:
