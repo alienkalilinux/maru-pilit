@@ -259,12 +259,14 @@ async def _ask_for_phone(message: Message) -> None:
 
 
 async def _ask_for_comment(message: Message, data: dict) -> None:
-    """Убирает reply-клавиатуру телефона и показывает шаг комментария."""
-    sent = await message.answer(_comment_prompt(data), reply_markup=ReplyKeyboardRemove())
-    try:
-        await sent.edit_reply_markup(reply_markup=comment_keyboard())
-    except Exception as e:
-        log.debug("Не удалось показать клавиатуру комментария: %s", e)
+    """Убирает reply-клавиатуру телефона и показывает шаг комментария.
+
+    Telegram не даёт прикрепить inline-кнопки к сообщению, отправленному
+    с ReplyKeyboardRemove, поэтому сначала отдельным сообщением скрываем
+    reply-клавиатуру, а затем показываем вопрос уже с inline-кнопками.
+    """
+    await message.answer("✓ Номер сохранён", reply_markup=ReplyKeyboardRemove())
+    await message.answer(_comment_prompt(data), reply_markup=comment_keyboard())
 
 
 # ---------------------------------------------------------------------------
